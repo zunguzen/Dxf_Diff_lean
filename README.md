@@ -54,10 +54,13 @@ visibility checkboxes / the `--hide` CLI flag, to see the old value.
 
 There are two ways to write the diff result out as a DXF/DWG file:
 
-- **Default (minimal):** a fresh, empty document containing only the
-  classified entities on their `DIFF_*` layers - nothing else from
-  either file (no other layers, blocks, text styles, ...) carries over.
-  Small and simple, good for a quick "what changed" file.
+- **Default (minimal):** a fresh, mostly-empty document containing only
+  the classified entities on their `DIFF_*` layers. Resources an
+  included entity actually needs - its text style (font, width,
+  oblique, ...), block definition, linetype, dimension style - are
+  still pulled in so it renders correctly; anything else from either
+  file (other layers, unused blocks/styles, ...) is left out. Small and
+  simple, good for a quick "what changed" file.
 - **`--overlay` (CLI) / "Preserve new file structure (overlay diff)"
   (GUI):** the output *is* the new file - every layer, block, style and
   entity it has is preserved exactly as-is - with the diff overlaid on

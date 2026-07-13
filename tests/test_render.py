@@ -246,3 +246,73 @@ def test_fit_view_extents_match_actual_content_bbox():
     header_max = target.header.get("$EXTMAX")
     assert tuple(header_min) == tuple(actual.extmin)
     assert tuple(header_max) == tuple(actual.extmax)
+
+
+def _style_fixtures(font="romans.shx"):
+    old = ezdxf.new("R2010", setup=True)
+    old.styles.get("Standard").dxf.font = font
+    old.modelspace().add_text("Hello", dxfattribs={"style": "Standard", "insert": (0, 0)})
+
+    new = ezdxf.new("R2010", setup=True)
+    new.styles.get("Standard").dxf.font = font
+    new.modelspace().add_text("Hello World", dxfattribs={"style": "Standard", "insert": (0, 0)})
+    return old, new
+
+
+def test_default_export_preserves_customized_standard_style():
+    old, new = _style_fixtures(font="romans.shx")
+    result = diff_documents(old, new)
+
+    target = build_diff_document(result, old, new)
+
+    assert target.styles.get("Standard").dxf.font == "romans.shx"
+
+
+def test_default_export_preserves_custom_named_style():
+    old = ezdxf.new("R2010", setup=True)
+    old.styles.add("MyFont", font="arial.ttf")
+    old.modelspace().add_text("Hi", dxfattribs={"style": "MyFont", "insert": (0, 0)})
+
+    new = ezdxf.new("R2010", setup=True)
+    new.styles.add("MyFont", font="arial.ttf")
+    new.modelspace().add_text("Hi there", dxfattribs={"style": "MyFont", "insert": (0, 0)})
+
+    result = diff_documents(old, new)
+    target = build_diff_document(result, old, new)
+
+    assert target.styles.get("MyFont").dxf.font == "arial.ttf"
+
+
+def test_overlay_export_preserves_customized_standard_style():
+    old, new = _style_fixtures(font="romans.shx")
+    result = diff_documents(old, new)
+
+    target = build_diff_document(result, old, new, overlay=True)
+
+    assert target.styles.get("Standard").dxf.font == "romans.shx"
+
+
+def test_default_export_still_has_working_dashed_linetype():
+    # the fix must not break the DASHED linetype our own removed/
+    # modified-old layers depend on
+    old, new = _fixtures()
+    result = diff_documents(old, new)
+    target = build_diff_document(result, old, new)
+
+    modified_old = [e for e in target.modelspace() if e.dxf.layer == "DIFF_MODIFIED_OLD"]
+    assert modified_old
+    for e in modified_old:
+        assert e.dxf.linetype == "DASHED"
+        assert e.dxf.linetype in target.linetypes
+
+
+def test_default_export_output_is_a_valid_reloadable_dxf_with_custom_style(tmp_path):
+    old, new = _style_fixtures(font="romans.shx")
+    result = diff_documents(old, new)
+    target = build_diff_document(result, old, new)
+
+    out = tmp_path / "diff.dxf"
+    target.saveas(out)
+
+    reloaded = ezdxf.readfile(str(out))
+    assert reloaded.styles.get("Standard").dxf.font == "romans.shx"

@@ -59,6 +59,48 @@ def _clone_document(doc: Drawing) -> Drawing:
     return ezdxf.read(buffer)
 
 
+def _new_target_document(dxfversion: str) -> Drawing:
+    """Fresh document for the default (non-overlay) export: just the
+    linetypes our own DIFF_* layers need (e.g. DASHED), without pulling
+    in ezdxf's bundled extra text styles (setup=True's OpenSans/
+    Liberation font styles etc.) that the source files never asked for.
+    """
+    from ezdxf.tools import standards
+
+    target = ezdxf.new(dxfversion)
+    standards.setup_linetypes(target)
+    return target
+
+
+def _sync_standard_style_from_new(target: Drawing, new_doc: Drawing) -> None:
+    """Force target's "Standard" text style and dimension style to
+    match new_doc's actual definitions.
+
+    Both table names always exist in any document (required by the DXF
+    spec, and ezdxf's own Importer.finalize() depends on "Standard"
+    text style existing internally) - so a bare ezdxf.new() target's
+    generic placeholder would otherwise silently survive even when the
+    source files define a real customized "Standard" (a very common
+    case: many drawings use "Standard" as their only, customized text
+    style), since Importer.finalize() only imports a table entry that
+    doesn't already exist by name.
+    """
+    for table_name in ("styles", "dimstyles"):
+        target_table = getattr(target, table_name)
+        source_table = getattr(new_doc, table_name)
+        if "Standard" not in target_table or "Standard" not in source_table:
+            continue
+        target_entry = target_table.get("Standard")
+        source_entry = source_table.get("Standard")
+        for name, value in source_entry.dxf.all_existing_dxf_attribs().items():
+            if name in ("handle", "owner", "name"):
+                continue
+            try:
+                target_entry.dxf.set(name, value)
+            except Exception:
+                pass
+
+
 def _fit_view_to_content(doc: Drawing) -> None:
     """Point the saved view at the document's actual content and make
     sure modelspace (where all diffed geometry lives) is what's shown
@@ -137,7 +179,7 @@ def build_diff_document(
         target = _clone_document(new_doc)
     else:
         version = dxfversion or new_doc.dxfversion
-        target = ezdxf.new(version, setup=True)
+        target = _new_target_document(version)
 
     _ensure_layers(target)
     msp = target.modelspace()
@@ -161,6 +203,8 @@ def build_diff_document(
 
     importer_old.finalize()
     importer_new.finalize()
+    if not overlay:
+        _sync_standard_style_from_new(target, new_doc)
     _fit_view_to_content(target)
     return target
 
