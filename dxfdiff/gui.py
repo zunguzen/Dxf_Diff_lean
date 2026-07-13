@@ -200,8 +200,8 @@ class DxfDiffApp:
         self.ax.axis("off")
         self.canvas = FigureCanvasTkAgg(self.figure, master=left)
         self.canvas.get_tk_widget().pack(side=tk.TOP, fill=tk.BOTH, expand=True)
-        toolbar = NavigationToolbar2Tk(self.canvas, left)
-        toolbar.update()
+        self.toolbar = NavigationToolbar2Tk(self.canvas, left)
+        self.toolbar.update()
 
         # --- right: legend + summary + details ------------------------
         right = ttk.Frame(body, padding=8)
@@ -259,6 +259,9 @@ class DxfDiffApp:
             self.new_var.set(path)
 
     def run_compare(self):
+        if str(self.compare_btn["state"]) == tk.DISABLED:
+            return  # a comparison is already running
+
         old_path = self.old_var.get().strip()
         new_path = self.new_var.get().strip()
         if not old_path or not new_path:
@@ -271,6 +274,7 @@ class DxfDiffApp:
             messagebox.showerror("dxfdiff", self.t("msg_file_not_found", path=new_path))
             return
 
+        self._reset_view()
         self.compare_btn.config(state=tk.DISABLED)
         self.status_var.set(self.t("status_comparing"))
         self.progress.grid()
@@ -279,6 +283,26 @@ class DxfDiffApp:
             target=self._compare_worker, args=(old_path, new_path, self.precision_var.get()), daemon=True
         )
         thread.start()
+
+    def _reset_view(self):
+        """Wipe any previously rendered drawing/results before a new
+        comparison starts, so the old drawing never lingers on screen
+        (and stale zoom/pan history doesn't carry over to the new one)."""
+        self.old_doc = None
+        self.new_doc = None
+        self.diff_result = None
+        self.target_doc = None
+
+        self.ax.clear()
+        self.ax.set_aspect("equal")
+        self.ax.axis("off")
+        self.canvas.draw_idle()
+        self.toolbar.update()  # drops the previous drawing's pan/zoom history
+
+        self.summary_text.config(state=tk.NORMAL)
+        self.summary_text.delete("1.0", tk.END)
+        self.summary_text.config(state=tk.DISABLED)
+        self.details_tree.delete(*self.details_tree.get_children())
 
     def _report_progress(self, stage_key: str, **kwargs):
         text = self.t(f"progress_{stage_key}", **kwargs)
@@ -339,6 +363,7 @@ class DxfDiffApp:
             messagebox.showerror("dxfdiff", self.t("msg_render_failed", err=exc))
             return
         self.canvas.draw_idle()
+        self.toolbar.update()  # "Home"/back/forward now refer to this drawing's view
 
     def _update_summary(self):
         counts = self.diff_result.counts()
