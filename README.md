@@ -75,6 +75,15 @@ There are two ways to write the diff result out as a DXF/DWG file:
   this mode (there's nothing to omit - unchanged entities are already
   native, not a separate copy).
 
+Every exported DXF/DWG also gets its saved view fitted to the actual
+content: header extents (`$EXTMIN`/`$EXTMAX`) are set from the real
+geometry instead of ezdxf's empty-drawing placeholder, modelspace is
+forced active (`$TILEMODE`), and the `*Active` viewport is centered on
+everything. Without this, opening the file could show an empty area or
+a leftover paperspace layout tab - most noticeable in `--overlay` mode,
+since it inherits whatever view/active-tab the new file was last saved
+with.
+
 ## Install
 
 ```bash
@@ -114,6 +123,13 @@ shows as removed and almost nothing as added/unchanged), dxfdiff prints
 a warning (and includes it in the JSON report / shows it as a GUI popup)
 rather than presenting it as a real large-scale change - see
 "Troubleshooting a lopsided diff" below.
+
+Known upstream quirk: on Windows, converting `.dwg` (via the ODA File
+Converter subprocess) can briefly flash a console/GUI window even
+though ezdxf already asks Windows to keep it hidden - the converter is
+fundamentally a GUI app being driven headlessly, and not every version
+honors that request. This is cosmetic and doesn't affect the
+conversion result; there's no dxfdiff-side fix for it.
 
 ## Command line usage
 

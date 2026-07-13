@@ -7,6 +7,7 @@ from pathlib import Path
 from typing import Optional
 
 import ezdxf
+from ezdxf import bbox
 from ezdxf.addons.importer import Importer
 from ezdxf.document import Drawing
 
@@ -56,6 +57,37 @@ def _clone_document(doc: Drawing) -> Drawing:
     doc.write(buffer)
     buffer.seek(0)
     return ezdxf.read(buffer)
+
+
+def _fit_view_to_content(doc: Drawing) -> None:
+    """Point the saved view at the document's actual content and make
+    sure modelspace (where all diffed geometry lives) is what's shown
+    when the file is opened.
+
+    Without this, a freshly built document's header extents ($EXTMIN/
+    $EXTMAX) are left at ezdxf's empty-drawing sentinel values, and in
+    overlay mode the cloned document may inherit the source file's
+    last-saved view/active tab (which, in the common case of a drawing
+    last left open on a paperspace/layout sheet, wouldn't be looking at
+    modelspace at all) - either way some viewers would open the file
+    zoomed to nowhere or on the wrong tab, looking empty even though
+    the geometry is there.
+    """
+    box = bbox.extents(doc.modelspace(), fast=True)
+    if not box.has_data:
+        return
+
+    doc.header["$EXTMIN"] = tuple(box.extmin)
+    doc.header["$EXTMAX"] = tuple(box.extmax)
+    doc.header["$TILEMODE"] = 1  # show modelspace, not a leftover paperspace layout tab
+
+    center = box.center
+    width, height = box.size.x, box.size.y
+    margin = 1.1  # a little breathing room around the content, like a real "zoom extents"
+    for vport in doc.viewports.get_config("*Active"):
+        vport.dxf.center = (center.x, center.y)
+        vport.dxf.height = max(height, 1e-6) * margin
+        vport.dxf.aspect_ratio = (width / height) if height > 1e-9 else 1.0
 
 
 def _import_and_style(importer: Importer, entity, target_layout, status: str):
@@ -129,6 +161,7 @@ def build_diff_document(
 
     importer_old.finalize()
     importer_new.finalize()
+    _fit_view_to_content(target)
     return target
 
 

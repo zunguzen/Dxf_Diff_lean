@@ -194,3 +194,55 @@ def test_overlay_output_is_a_valid_reloadable_dxf(tmp_path):
 
     reloaded = ezdxf.readfile(str(out))
     assert len(reloaded.modelspace()) == len(target.modelspace())
+
+
+def test_default_export_no_longer_has_sentinel_extents():
+    # a bare ezdxf.new() document leaves $EXTMIN/$EXTMAX at ezdxf's
+    # "empty drawing" sentinel (+/-1e20); some viewers open such a file
+    # zoomed to nowhere even though geometry is present.
+    old, new = _fixtures()
+    result = diff_documents(old, new)
+    target = build_diff_document(result, old, new)
+
+    extmin = target.header.get("$EXTMIN")
+    extmax = target.header.get("$EXTMAX")
+    assert abs(extmin[0]) < 1e10 and abs(extmax[0]) < 1e10
+    assert tuple(extmin) != tuple(extmax)
+
+
+def test_overlay_forces_modelspace_active_even_if_new_file_left_on_a_layout():
+    old, new = _overlay_fixtures()
+    # simulate a file last saved with a paperspace layout tab active and
+    # its view pointed somewhere completely unrelated to the diff content
+    new.header["$TILEMODE"] = 0
+    vp = new.viewports.get_config("*Active")[0]
+    vp.dxf.center = (99999, 99999)
+    vp.dxf.height = 1.0
+
+    result = diff_documents(old, new)
+    target = build_diff_document(result, old, new, overlay=True)
+
+    assert target.header.get("$TILEMODE") == 1
+    target_vp = target.viewports.get_config("*Active")[0]
+    # the view now frames the actual content, not (99999, 99999)
+    assert abs(target_vp.dxf.center.x) < 1000
+    assert abs(target_vp.dxf.center.y) < 1000
+    assert target_vp.dxf.height > 1.0
+
+    # the source new_doc itself must be untouched
+    assert new.header.get("$TILEMODE") == 0
+    assert tuple(new.viewports.get_config("*Active")[0].dxf.center) == (99999, 99999, 0)
+
+
+def test_fit_view_extents_match_actual_content_bbox():
+    old, new = _overlay_fixtures()
+    result = diff_documents(old, new)
+    target = build_diff_document(result, old, new, overlay=True)
+
+    from ezdxf import bbox
+
+    actual = bbox.extents(target.modelspace(), fast=True)
+    header_min = target.header.get("$EXTMIN")
+    header_max = target.header.get("$EXTMAX")
+    assert tuple(header_min) == tuple(actual.extmin)
+    assert tuple(header_max) == tuple(actual.extmax)
