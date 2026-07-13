@@ -39,6 +39,25 @@ def test_build_diff_document_layers_and_colors():
     assert len(entities_by_layer.get("DIFF_MODIFIED_NEW", [])) == 1
 
 
+def test_unchanged_entities_are_sourced_from_new_document():
+    # Same geometry/layer (so the two lines match as "unchanged" by
+    # signature) but a non-signature attribute differs, so we can tell
+    # which document's copy actually landed in the diff output.
+    old = ezdxf.new("R2010")
+    old.modelspace().add_line((0, 0), (10, 0), dxfattribs={"thickness": 0})
+
+    new = ezdxf.new("R2010")
+    new.modelspace().add_line((0, 0), (10, 0), dxfattribs={"thickness": 99})
+
+    result = diff_documents(old, new)
+    assert result.counts()["unchanged"] == 1
+
+    target = build_diff_document(result, old, new)
+    unchanged = [e for e in target.modelspace() if e.dxf.layer == "DIFF_UNCHANGED"]
+    assert len(unchanged) == 1
+    assert unchanged[0].dxf.thickness == 99
+
+
 def test_build_diff_document_can_omit_unchanged():
     old, new = _fixtures()
     result = diff_documents(old, new)

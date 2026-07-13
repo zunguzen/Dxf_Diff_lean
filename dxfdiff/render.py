@@ -73,8 +73,8 @@ def build_diff_document(
     importer_new = Importer(new_doc, target)
 
     if include_unchanged:
-        for old_e, _new_e in diff_result.unchanged:
-            _import_and_style(importer_old, old_e, msp, "unchanged")
+        for _old_e, new_e in diff_result.unchanged:
+            _import_and_style(importer_new, new_e, msp, "unchanged")
 
     for e in diff_result.removed:
         _import_and_style(importer_old, e, msp, "removed")

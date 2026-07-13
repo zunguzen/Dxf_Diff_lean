@@ -37,6 +37,13 @@ Color legend:
 | Modified - old value | orange, dashed| `DIFF_MODIFIED_OLD`   |
 | Modified - new value | cyan          | `DIFF_MODIFIED_NEW`   |
 
+Unchanged geometry is copied from the **new** file (both copies are
+geometrically identical by definition, but this keeps the diff DXF
+consistent with the new drawing's current state/resources). Everything
+that differs is copied from whichever file it actually came from -
+`DIFF_REMOVED` from the old file, `DIFF_ADDED`/`DIFF_MODIFIED_NEW` from
+the new file, `DIFF_MODIFIED_OLD` from the old file.
+
 Note: when a modified entity sits at exactly the same location in both
 files (e.g. edited text at the same insertion point), the new (cyan)
 version will visually cover the old (orange) one. Toggle the
