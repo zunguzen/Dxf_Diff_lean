@@ -359,3 +359,71 @@ def test_truetype_extended_font_data_survives_save_reload(tmp_path):
 
     reloaded = ezdxf.readfile(str(out))
     assert reloaded.styles.get("Standard").get_extended_font_data() == ("PT Sans Narrow", False, False)
+
+
+def _block_fixtures():
+    old = ezdxf.new("R2010", setup=True)
+    blk = old.blocks.new("CHAIR")
+    blk.add_circle((0, 0), 1)
+    old.modelspace().add_blockref("CHAIR", (0, 0))  # matches new's first insert -> unchanged
+
+    new = ezdxf.new("R2010", setup=True)
+    blk2 = new.blocks.new("CHAIR")
+    blk2.add_circle((0, 0), 1)
+    new.modelspace().add_blockref("CHAIR", (0, 0))  # unchanged
+    new.modelspace().add_blockref("CHAIR", (10, 10))  # added - same block, new insertion
+    return old, new
+
+
+def test_overlay_added_block_reference_reuses_native_block_no_duplicate():
+    old, new = _block_fixtures()
+    result = diff_documents(old, new)
+    assert result.counts()["added"] == 1
+
+    target = build_diff_document(result, old, new, overlay=True)
+
+    block_names = [b.name for b in target.blocks if not b.name.startswith("*")]
+    assert block_names.count("CHAIR") == 1
+    assert not any(name.startswith("CHAIR") and name != "CHAIR" for name in block_names)
+
+    added = [e for e in target.modelspace() if e.dxf.layer == "DIFF_ADDED"]
+    assert len(added) == 1
+    assert added[0].dxf.name == "CHAIR"
+    assert len(target.blocks.get("CHAIR")) == 1  # the block itself wasn't duplicated either
+
+
+def test_overlay_modified_new_block_reference_reuses_native_block():
+    old = ezdxf.new("R2010", setup=True)
+    blk = old.blocks.new("CHAIR")
+    blk.add_circle((0, 0), 1)
+    old.modelspace().add_blockref("CHAIR", (0, 0))
+
+    new = ezdxf.new("R2010", setup=True)
+    blk2 = new.blocks.new("CHAIR")
+    blk2.add_circle((0, 0), 1)
+    new.modelspace().add_blockref("CHAIR", (0, 0), dxfattribs={"rotation": 45})  # moved -> modified
+
+    result = diff_documents(old, new)
+    assert result.counts()["modified"] == 1
+
+    target = build_diff_document(result, old, new, overlay=True)
+
+    modified_new = [e for e in target.modelspace() if e.dxf.layer == "DIFF_MODIFIED_NEW"]
+    assert len(modified_new) == 1
+    assert modified_new[0].dxf.name == "CHAIR"
+    block_names = [b.name for b in target.blocks if not b.name.startswith("*")]
+    assert block_names.count("CHAIR") == 1
+
+
+def test_overlay_with_blocks_has_no_dangling_insert_references():
+    old, new = _block_fixtures()
+    result = diff_documents(old, new)
+    target = build_diff_document(result, old, new, overlay=True)
+
+    for e in target.modelspace():
+        if e.dxftype() == "INSERT":
+            block_def = target.blocks.get(e.dxf.name)
+            assert len(block_def) > 0
+
+    auditor = target.audit()
+    assert len(auditor.errors) == 0

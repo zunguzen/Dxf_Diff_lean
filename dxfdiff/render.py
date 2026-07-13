@@ -158,6 +158,49 @@ def _import_and_style(importer: Importer, entity, target_layout, status: str):
     return new_entity
 
 
+def _duplicate_within(target: Drawing, entity, target_layout, status: str):
+    """Copy an entity that already lives in `target` onto its DIFF_*
+    highlight layer, entirely within the same document (no Importer
+    involved) - see _add_new_doc_entity for why this matters."""
+    style = STATUS_STYLE[status]
+    new_entity = entity.copy()
+    target.entitydb.add(new_entity)
+    target_layout.add_entity(new_entity)
+    new_entity.dxf.layer = style["layer"]
+    new_entity.dxf.color = style["color"]
+    new_entity.dxf.linetype = style["linetype"]
+    for attr in ("true_color", "transparency"):
+        if new_entity.dxf.hasattr(attr):
+            new_entity.dxf.discard(attr)
+    return new_entity
+
+
+def _add_new_doc_entity(
+    target: Drawing, importer_new: Importer, entity, target_layout, status: str, overlay: bool
+):
+    """Place a new_doc-sourced entity (added/modified_new) onto its
+    DIFF_* layer.
+
+    In overlay mode, `target` already started as a full clone of
+    new_doc, so it already contains this exact entity natively (same
+    handle, since the clone round-trip preserves handles) - duplicate
+    that existing copy within target itself instead of cross-document
+    importing it again from new_doc. Re-importing would make the
+    Importer think e.g. a referenced block is a *new*, unrelated one
+    (it only checks for a name collision, not "is this the same
+    document's own content"), silently spawning a renamed duplicate
+    block (e.g. "CHAIR" -> "CHAIR0") for every such entity - harmless
+    to ezdxf's own validation but the kind of redundant/inconsistent
+    structure that makes stricter viewers (e.g. AutoCAD) flag the file
+    for an automatic audit/recovery on open.
+    """
+    if overlay:
+        native = target.entitydb.get(entity.dxf.handle)
+        if native is not None:
+            return _duplicate_within(target, native, target_layout, status)
+    return _import_and_style(importer_new, entity, target_layout, status)
+
+
 def build_diff_document(
     diff_result: DiffResult,
     old_doc: Drawing,
@@ -205,11 +248,11 @@ def build_diff_document(
         _import_and_style(importer_old, e, msp, "removed")
 
     for e in diff_result.added:
-        _import_and_style(importer_new, e, msp, "added")
+        _add_new_doc_entity(target, importer_new, e, msp, "added", overlay)
 
     for old_e, new_e in diff_result.modified:
         _import_and_style(importer_old, old_e, msp, "modified_old")
-        _import_and_style(importer_new, new_e, msp, "modified_new")
+        _add_new_doc_entity(target, importer_new, new_e, msp, "modified_new", overlay)
 
     importer_old.finalize()
     importer_new.finalize()
