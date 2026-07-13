@@ -125,3 +125,63 @@ def test_signature_ignores_handle_differs_by_geometry():
     assert entity_signature(a) == entity_signature(b)
     c = old_msp.add_line((0, 0), (2, 2))
     assert entity_signature(a) != entity_signature(c)
+
+
+def test_totals_reflect_each_sides_entity_count():
+    old, old_msp = _doc()
+    new, new_msp = _doc()
+    old_msp.add_line((0, 0), (1, 1))  # unchanged
+    old_msp.add_line((2, 2), (3, 3))  # removed
+    new_msp.add_line((0, 0), (1, 1))  # unchanged
+    new_msp.add_line((9, 9), (8, 8))  # added
+
+    result = diff_documents(old, new)
+
+    assert result.totals() == {"old": 2, "new": 2}
+
+
+def test_lopsided_warning_none_for_balanced_diff():
+    old, old_msp = _doc()
+    new, new_msp = _doc()
+    old_msp.add_line((0, 0), (1, 1))
+    new_msp.add_line((0, 0), (1, 1))
+    new_msp.add_line((9, 9), (8, 8))
+
+    result = diff_documents(old, new)
+
+    assert result.lopsided_warning() is None
+
+
+def test_lopsided_warning_zero_when_one_side_empty():
+    old, old_msp = _doc()
+    new, _new_msp = _doc()
+    old_msp.add_line((0, 0), (1, 1))
+
+    result = diff_documents(old, new)
+
+    assert result.lopsided_warning() == ("zero", {"old": 1, "new": 0})
+
+
+def test_lopsided_warning_ratio_for_imbalanced_sides():
+    old, old_msp = _doc()
+    new, new_msp = _doc()
+    for i in range(20):
+        old_msp.add_line((i, 0), (i, 1))
+    new_msp.add_line((0, 0), (1, 1))  # matches one of old's lines -> 1 unchanged, 19 removed
+
+    result = diff_documents(old, new)
+
+    kind, kwargs = result.lopsided_warning()
+    assert kind == "ratio"
+    assert kwargs["old"] == 20
+    assert kwargs["new"] == 1
+
+
+def test_lopsided_warning_both_empty_is_none():
+    old, _ = _doc()
+    new, _ = _doc()
+
+    result = diff_documents(old, new)
+
+    assert result.totals() == {"old": 0, "new": 0}
+    assert result.lopsided_warning() is None

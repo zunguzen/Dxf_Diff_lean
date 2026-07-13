@@ -20,6 +20,14 @@ ODA_DOWNLOAD_HINT = (
 
 SUPPORTED_EXTENSIONS = (".dxf", ".dwg")
 
+# ODA File Converter defaults to converting each DWG to *its own*
+# detected source version. For a diff, old/new must land on the same
+# DXF version - otherwise version-specific representation differences
+# (entity support, precision, ...) between two independently-detected
+# versions can masquerade as huge geometric diffs. Pin both to a single,
+# modern, widely-supported version instead.
+DEFAULT_DWG_VERSION = "R2018"
+
 
 class UnsupportedFileFormat(ValueError):
     pass
@@ -38,13 +46,19 @@ def odafc_available() -> bool:
     return odafc.is_installed()
 
 
-def load_document(path, on_progress=None) -> Drawing:
+def load_document(path, on_progress=None, dwg_version=DEFAULT_DWG_VERSION) -> Drawing:
     """Read a .dxf or .dwg file into an ezdxf Drawing.
 
     on_progress, if given, is called as on_progress(stage_key, name=...)
     before the potentially slow steps, where stage_key is one of
     "read_dxf"/"read_dwg". Callers (CLI/GUI) own the actual wording so
     each can present it in its own language.
+
+    dwg_version pins the DXF version a .dwg is converted to (see
+    DEFAULT_DWG_VERSION); pass the same value for both files in a
+    comparison (the default already does this). audit=True is passed
+    to the ODA File Converter to repair structural issues during
+    conversion instead of silently dropping/losing content.
     """
     path = Path(path)
     suffix = path.suffix.lower()
@@ -60,7 +74,7 @@ def load_document(path, on_progress=None) -> Drawing:
         if on_progress:
             on_progress("read_dwg", name=path.name)
         try:
-            return odafc.readfile(str(path))
+            return odafc.readfile(str(path), version=dwg_version, audit=True)
         except odafc.ODAFCNotInstalledError as exc:
             raise RuntimeError(ODA_DOWNLOAD_HINT) from exc
         except odafc.ODAFCError as exc:
@@ -95,7 +109,7 @@ def save_document(doc: Drawing, path, on_progress=None) -> None:
         if on_progress:
             on_progress("write_dwg", name=path.name)
         try:
-            odafc.export_dwg(doc, str(path), replace=True)
+            odafc.export_dwg(doc, str(path), version=DEFAULT_DWG_VERSION, audit=True, replace=True)
         except odafc.ODAFCNotInstalledError as exc:
             raise RuntimeError(ODA_DOWNLOAD_HINT) from exc
         except odafc.ODAFCError as exc:

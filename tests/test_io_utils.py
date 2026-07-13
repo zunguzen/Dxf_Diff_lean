@@ -2,6 +2,7 @@ import ezdxf
 import pytest
 
 from dxfdiff.io_utils import (
+    DEFAULT_DWG_VERSION,
     UnsupportedFileFormat,
     is_dwg,
     load_document,
@@ -82,3 +83,33 @@ def test_load_document_dwg_without_odafc_raises_runtime_error(tmp_path):
 
     with pytest.raises(RuntimeError):
         load_document(path)
+
+
+def test_load_document_pins_same_dwg_version_for_both_files(tmp_path, monkeypatch):
+    # old.dwg and new.dwg must convert to the *same* DXF version even if
+    # ODA File Converter would auto-detect different native versions for
+    # each - otherwise version-specific representation differences can
+    # masquerade as huge geometric diffs between old and new.
+    import dxfdiff.io_utils as io_utils
+
+    calls = []
+
+    def fake_readfile(filename, version=None, *, audit=False):
+        calls.append((filename, version, audit))
+        return ezdxf.new("R2010")
+
+    monkeypatch.setattr("ezdxf.addons.odafc.readfile", fake_readfile)
+
+    old = tmp_path / "old.dwg"
+    new = tmp_path / "new.dwg"
+    old.write_bytes(b"fake")
+    new.write_bytes(b"fake")
+
+    load_document(old)
+    load_document(new)
+
+    assert len(calls) == 2
+    versions = {c[1] for c in calls}
+    audits = {c[2] for c in calls}
+    assert versions == {DEFAULT_DWG_VERSION}
+    assert audits == {True}

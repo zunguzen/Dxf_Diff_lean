@@ -60,6 +60,39 @@ TRANSLATIONS: dict[str, dict[str, str]] = {
         "ru": "Готово. без изменений={u} удалено={r} добавлено={a} изменено={m}",
         "en": "Done. unchanged={u} removed={r} added={a} modified={m}",
     },
+    "warn_zero": {
+        "ru": (
+            "В одном из файлов не найдено сопоставимых объектов "
+            "(старый={old}, новый={new}). Возможно, файл загрузился не "
+            "полностью (внешние ссылки/xref, объекты на другом листе, "
+            "или неудачная конвертация DWG), а не то что чертёж пуст."
+        ),
+        "en": (
+            "One file loaded with 0 comparable entities (old={old}, "
+            "new={new}). It may not have loaded fully (missing xrefs, "
+            "content on a different layout, or a failed DWG conversion) "
+            "rather than the drawing actually being empty."
+        ),
+    },
+    "warn_ratio": {
+        "ru": (
+            "В старом файле {old} сопоставимых объектов, а в новом только "
+            "{new} ({ratio}% от старого). Похоже на проблему загрузки "
+            "(внешние ссылки/xref, объекты на другом листе, неполная "
+            "конвертация DWG), а не на реальное массовое изменение чертежа."
+        ),
+        "en": (
+            "Old file has {old} comparable entities but new has only "
+            "{new} ({ratio}% of old). This looks like a loading problem "
+            "(missing xrefs, content on a different layout, or an "
+            "incomplete DWG conversion) rather than an actual "
+            "large-scale drawing change."
+        ),
+    },
+    "label_include_paperspace": {
+        "ru": "Включая листы (paperspace)",
+        "en": "Include paperspace",
+    },
     "progress_read_dxf": {"ru": "Чтение {name}...", "en": "Reading {name}..."},
     "progress_read_dwg": {
         "ru": "Конвертация {name} через ODA File Converter...",

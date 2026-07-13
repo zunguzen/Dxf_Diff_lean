@@ -187,9 +187,45 @@ class DiffResult:
             "modified": len(self.modified),
         }
 
+    def totals(self) -> dict:
+        """Total compared-entity count on each side (unchanged + that
+        side's own removed/added + modified). Useful to sanity-check a
+        load: e.g. if `new` is a tiny fraction of `old`, the new file
+        likely failed to convert/load fully (missing xrefs, entities
+        left in a different layout, DWG conversion truncation, ...)
+        rather than the drawing actually losing that much content."""
+        unchanged = len(self.unchanged)
+        modified = len(self.modified)
+        return {
+            "old": unchanged + len(self.removed) + modified,
+            "new": unchanged + len(self.added) + modified,
+        }
+
     @property
     def is_identical(self) -> bool:
         return not (self.removed or self.added or self.modified)
+
+    def lopsided_warning(self, ratio_threshold: float = 0.1):
+        """Flag a suspicious old/new entity-count imbalance that more
+        likely indicates one file failed to load fully (missing xrefs,
+        content sitting in a different layout, a partial/failed DWG
+        conversion, ...) than an actual massive drawing change.
+
+        Returns (kind, kwargs) for a caller to render in its own
+        language/words - kind is "zero" (one side has no comparable
+        entities at all) or "ratio" (one side is a small fraction of
+        the other) - or None if the load looks sane.
+        """
+        totals = self.totals()
+        old_n, new_n = totals["old"], totals["new"]
+        if old_n == 0 and new_n == 0:
+            return None
+        if old_n == 0 or new_n == 0:
+            return ("zero", {"old": old_n, "new": new_n})
+        ratio = min(old_n, new_n) / max(old_n, new_n)
+        if ratio < ratio_threshold:
+            return ("ratio", {"old": old_n, "new": new_n, "ratio": round(ratio * 100)})
+        return None
 
 
 def extract_entities(

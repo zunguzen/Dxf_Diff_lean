@@ -77,6 +77,19 @@ with no extra install; `.dwg` files require:
 If it's missing, dxfdiff reports a clear error with the download link
 instead of crashing - everything else works fine with `.dxf`-only inputs.
 
+Both files in a comparison are converted to the **same** explicit DXF
+version (`R2018` by default) with the converter's structural repair pass
+(`audit`) enabled, rather than each file auto-detecting its own native
+DWG version - two independently-detected versions can otherwise produce
+subtly different DXF representations that look like a massive diff even
+when the drawings barely changed.
+
+If a comparison still comes back wildly lopsided (e.g. almost everything
+shows as removed and almost nothing as added/unchanged), dxfdiff prints
+a warning (and includes it in the JSON report / shows it as a GUI popup)
+rather than presenting it as a real large-scale change - see
+"Troubleshooting a lopsided diff" below.
+
 ## Command line usage
 
 ```bash
@@ -119,13 +132,16 @@ dxfdiff
 ```
 
 The GUI lets you browse for the two files (`.dxf` or `.dwg`), adjust
-precision, run the comparison on a background thread with a progress
-bar and staged status text (reading files, converting DWG, comparing,
-rendering), pan/zoom the rendered diff, toggle visibility per diff
-category, browse the list of individual changes, and export the result
-as DXF, DWG or an image. The UI stays responsive throughout since the
-file loading/conversion, diffing and DXF rendering all happen off the
-main thread.
+precision, optionally include paperspace layouts, run the comparison on
+a background thread with a progress bar and staged status text (reading
+files, converting DWG, comparing, rendering), pan/zoom the rendered
+diff, toggle visibility per diff category, browse the list of
+individual changes, and export the result as DXF, DWG or an image. The
+UI stays responsive throughout since the file loading/conversion,
+diffing and DXF rendering all happen off the main thread. Starting a
+new comparison always clears the previous drawing/results first, so
+nothing from an earlier run lingers on screen or in the pan/zoom
+history.
 
 ### Language
 
@@ -154,10 +170,35 @@ save_document(diff_doc, "diff.dxf")  # or "diff.dwg"
 render_to_file(diff_doc, "diff.png")
 ```
 
+## Troubleshooting a lopsided diff
+
+If a comparison reports something like "3700 removed, 3 added, 0
+modified" for two drawings that should be nearly identical, that's a
+**loading** problem, not a real diff - dxfdiff will print a warning
+(console/JSON `warning` field/GUI popup) whenever one side has drastically
+fewer comparable entities than the other. `result.totals()` /
+`report["totals"]` show the raw old/new entity counts so you can confirm
+this at a glance. Common causes, roughly in order of likelihood:
+
+- **External references (xrefs).** If a file's geometry lives in an
+  xref rather than directly in the drawing, and the xref target isn't
+  resolvable during conversion/loading (e.g. the referenced file isn't
+  next to the .dwg), that geometry won't show up at all. Bind/insert
+  the xrefs, or point dxfdiff at the resolved/exported version of the
+  file.
+- **Content on a different layout.** dxfdiff only reads modelspace by
+  default; enable `--include-paperspace` (CLI) or the "Include
+  paperspace" checkbox (GUI) if the drawing keeps geometry on a
+  paperspace layout.
+- **A partial/failed DWG conversion.** Open the file directly in a CAD
+  viewer to confirm it actually contains the expected geometry before
+  assuming dxfdiff is at fault.
+
 ## Limitations
 
 - Comparison operates on modelspace by default (`--include-paperspace`
-  to also diff paperspace layouts).
+  / the GUI's "Include paperspace" checkbox to also diff paperspace
+  layouts).
 - Block references (`INSERT`) are compared as atomic entities (name,
   position, rotation, scale) - their internal block definitions are
   not diffed separately.

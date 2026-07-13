@@ -21,7 +21,7 @@ from . import __version__
 from .core import diff_documents
 from .io_utils import UnsupportedFileFormat, load_document, save_document
 from .render import build_diff_document, render_to_file
-from .report import format_text_report, to_dict
+from .report import format_text_report, lopsided_warning_text, to_dict
 
 
 def _split_csv(value):
@@ -145,6 +145,10 @@ def run_compare(args) -> int:
         ignore_layers=ignore_layers,
         include_paperspace=args.include_paperspace,
     )
+
+    warning_text = lopsided_warning_text(result)
+    if warning_text:
+        print(f"warning: {warning_text}", file=sys.stderr)
 
     if not args.quiet:
         print(format_text_report(result, max_items=args.max_list))
