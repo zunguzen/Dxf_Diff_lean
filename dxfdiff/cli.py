@@ -1,0 +1,204 @@
+"""Command-line interface for dxfdiff.
+
+Examples
+--------
+    dxfdiff old.dxf new.dxf -o diff.dxf --png diff.png
+    dxfdiff compare old.dxf new.dxf --json report.json --quiet
+    dxfdiff gui
+    dxfdiff gui old.dxf new.dxf
+"""
+
+from __future__ import annotations
+
+import argparse
+import json
+import sys
+from pathlib import Path
+
+import ezdxf
+
+from . import __version__
+from .core import diff_documents
+from .render import build_diff_document, render_to_file
+from .report import format_text_report, to_dict
+
+
+def _split_csv(value):
+    if not value:
+        return None
+    return [v.strip() for v in value.split(",") if v.strip()]
+
+
+def build_parser() -> argparse.ArgumentParser:
+    parser = argparse.ArgumentParser(
+        prog="dxfdiff",
+        description="Graphical diff for DXF drawings: highlights added, "
+        "removed and modified geometry between two .dxf files.",
+    )
+    parser.add_argument("--version", action="version", version=f"%(prog)s {__version__}")
+    sub = parser.add_subparsers(dest="command")
+
+    compare = sub.add_parser("compare", help="Compare two DXF files")
+    compare.add_argument("old", type=Path, help="Path to the original/old .dxf file")
+    compare.add_argument("new", type=Path, help="Path to the modified/new .dxf file")
+    compare.add_argument("-o", "--output", type=Path, help="Write the diff result as a .dxf file")
+    compare.add_argument("--png", type=Path, help="Render the diff result to a PNG image")
+    compare.add_argument("--svg", type=Path, help="Render the diff result to an SVG image")
+    compare.add_argument(
+        "--precision",
+        type=int,
+        default=4,
+        help="Decimal places used when comparing coordinates (default: 4)",
+    )
+    compare.add_argument(
+        "--max-move-distance",
+        type=float,
+        default=None,
+        help="Max centroid distance to still pair an entity as 'modified' "
+        "instead of separate 'removed'+'added' (default: auto, "
+        "10%% of the drawing's bounding-box diagonal)",
+    )
+    compare.add_argument("--layers", type=str, help="Comma-separated list of layers to include")
+    compare.add_argument(
+        "--ignore-layers", type=str, help="Comma-separated list of layers to exclude"
+    )
+    compare.add_argument(
+        "--include-paperspace", action="store_true", help="Also diff paperspace layouts"
+    )
+    compare.add_argument(
+        "--no-unchanged",
+        action="store_true",
+        help="Omit unchanged geometry from the DXF/image output (summary is unaffected)",
+    )
+    compare.add_argument(
+        "--hide",
+        type=str,
+        help="Comma-separated diff categories to hide in the rendered image only: "
+        "unchanged,removed,added,modified_old,modified_new",
+    )
+    compare.add_argument("--dpi", type=int, default=200, help="Raster export resolution")
+    compare.add_argument("--bg", type=str, default="#FFFFFF", help="Background color of images")
+    compare.add_argument("--json", type=Path, help="Write a machine-readable JSON report")
+    compare.add_argument(
+        "--max-list", type=int, default=25, help="Max items listed per category in the console"
+    )
+    compare.add_argument("-q", "--quiet", action="store_true", help="Suppress the console report")
+    compare.add_argument(
+        "--fail-on-diff",
+        action="store_true",
+        help="Exit with status 1 if any differences were found (useful in CI)",
+    )
+
+    gui = sub.add_parser("gui", help="Launch the graphical interface")
+    gui.add_argument("old", nargs="?", type=Path, help="Optional old .dxf file to preload")
+    gui.add_argument("new", nargs="?", type=Path, help="Optional new .dxf file to preload")
+
+    return parser
+
+
+def run_compare(args) -> int:
+    if not args.old.exists():
+        print(f"error: old file not found: {args.old}", file=sys.stderr)
+        return 2
+    if not args.new.exists():
+        print(f"error: new file not found: {args.new}", file=sys.stderr)
+        return 2
+
+    try:
+        old_doc = ezdxf.readfile(str(args.old))
+        new_doc = ezdxf.readfile(str(args.new))
+    except (IOError, ezdxf.DXFStructureError) as e:
+        print(f"error: failed to read DXF file(s): {e}", file=sys.stderr)
+        return 2
+
+    layers = _split_csv(args.layers)
+    ignore_layers = _split_csv(args.ignore_layers)
+
+    result = diff_documents(
+        old_doc,
+        new_doc,
+        precision=args.precision,
+        max_move_distance=args.max_move_distance,
+        layers=layers,
+        ignore_layers=ignore_layers,
+        include_paperspace=args.include_paperspace,
+    )
+
+    if not args.quiet:
+        print(format_text_report(result, max_items=args.max_list))
+
+    if args.output or args.png or args.svg:
+        target_doc = build_diff_document(
+            result, old_doc, new_doc, include_unchanged=not args.no_unchanged
+        )
+        if args.output:
+            args.output.parent.mkdir(parents=True, exist_ok=True)
+            target_doc.saveas(str(args.output))
+            if not args.quiet:
+                print(f"\nDiff DXF written to {args.output}")
+
+        if args.png or args.svg:
+            from .render import status_layer_filter
+
+            hidden = _split_csv(args.hide)
+            filter_func = status_layer_filter(hidden) if hidden else None
+            if args.png:
+                render_to_file(
+                    target_doc, args.png, dpi=args.dpi, bg=args.bg, filter_func=filter_func
+                )
+                if not args.quiet:
+                    print(f"Diff image written to {args.png}")
+            if args.svg:
+                render_to_file(
+                    target_doc, args.svg, dpi=args.dpi, bg=args.bg, filter_func=filter_func
+                )
+                if not args.quiet:
+                    print(f"Diff image written to {args.svg}")
+
+    if args.json:
+        report = to_dict(result, str(args.old), str(args.new), args.precision)
+        args.json.parent.mkdir(parents=True, exist_ok=True)
+        args.json.write_text(json.dumps(report, indent=2))
+        if not args.quiet:
+            print(f"JSON report written to {args.json}")
+
+    if args.fail_on_diff and not result.is_identical:
+        return 1
+    return 0
+
+
+def run_gui(args) -> int:
+    from .gui import launch
+
+    launch(old_path=args.old, new_path=args.new)
+    return 0
+
+
+def main(argv=None) -> int:
+    argv = sys.argv[1:] if argv is None else list(argv)
+
+    if not argv:
+        # No arguments at all: launch the GUI for convenience (e.g. double-click).
+        from .gui import launch
+
+        launch()
+        return 0
+
+    # Allow the subcommand to be omitted: `dxfdiff old.dxf new.dxf`
+    if argv[0] not in ("compare", "gui", "-h", "--help", "--version"):
+        argv = ["compare"] + argv
+
+    parser = build_parser()
+    args = parser.parse_args(argv)
+
+    if args.command == "gui":
+        return run_gui(args)
+    if args.command == "compare":
+        return run_compare(args)
+
+    parser.print_help()
+    return 1
+
+
+if __name__ == "__main__":
+    sys.exit(main())
