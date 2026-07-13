@@ -117,6 +117,18 @@ TRANSLATIONS: dict[str, dict[str, str]] = {
         "AutoCAD 2013-2017 all use the R2013 format and cannot open a "
         "newer one).",
     },
+    "export_dialog_title": {
+        "ru": "Экспорт результата сравнения",
+        "en": "Export diff result",
+    },
+    "export_dialog_path_label": {
+        "ru": "Файл:",
+        "en": "File:",
+    },
+    "msg_export_path_required": {
+        "ru": "Укажите путь к файлу.",
+        "en": "Please specify a file path.",
+    },
     "btn_ok": {"ru": "ОК", "en": "OK"},
     "btn_cancel": {"ru": "Отмена", "en": "Cancel"},
     "warn_dxf_structure": {

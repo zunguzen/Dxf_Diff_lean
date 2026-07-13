@@ -102,8 +102,11 @@ need to repair itself.
 ### File version
 
 Pick the DXF/DWG format version to save `-o/--output` as with
-`--dxf-version` (CLI) or the version picker dialog shown before saving
-in the GUI ("Export Diff File..."). This matters because CAD
+`--dxf-version` (CLI) or, in the GUI, from the "Export Diff File..."
+dialog itself - it combines the file path (with a Browse... button for
+the native Save As dialog) and the format version dropdown in one
+window, defaulting to a suggested filename and the diff document's own
+version. This matters because CAD
 applications can only open files up to their own format generation -
 e.g. AutoCAD 2013 through 2017 all use the "R2013" format and cannot
 open a file saved in a newer one at all. If you don't pick one, a
@@ -214,9 +217,10 @@ run the comparison on a background thread with a progress bar and
 staged status text (reading files, converting DWG, comparing,
 rendering), pan/zoom the rendered diff, toggle visibility per diff
 category, browse the list of individual changes, and export the result
-as DXF, DWG or an image. Exporting as DXF/DWG shows a version-picker
-dialog first (see "File version" above) so you can match your CAD
-application's format generation. The UI stays responsive throughout
+as DXF, DWG or an image. Exporting as DXF/DWG opens a single dialog
+combining the file path and format version (see "File version" above)
+so you can match your CAD application's format generation. The UI
+stays responsive throughout
 since the file loading/conversion, diffing and DXF rendering all
 happen off the main thread. Starting a new comparison always clears
 the previous drawing/results first, so nothing from an earlier run

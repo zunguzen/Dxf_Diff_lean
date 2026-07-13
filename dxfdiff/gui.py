@@ -449,19 +449,14 @@ class DxfDiffApp:
         if self.target_doc is None:
             messagebox.showinfo("dxfdiff", self.t("msg_run_compare_first"))
             return
-        path = filedialog.asksaveasfilename(
-            defaultextension=".dxf",
-            filetypes=[(self.t("filetype_dxf"), "*.dxf"), (self.t("filetype_dwg"), "*.dwg")],
-        )
-        if not path:
-            return
 
         from ezdxf.lldxf.const import acad_release
 
         default_version = acad_release.get(self.target_doc.dxfversion)
-        version = self._ask_dxf_version(default=default_version)
-        if version is None:
+        result = self._ask_export_options(default_version=default_version)
+        if result is None:
             return
+        path, version = result
 
         try:
             save_document(self.target_doc, path, version=version)
@@ -470,20 +465,46 @@ class DxfDiffApp:
             return
         self.status_var.set(self.t("msg_saved_diff", path=path))
 
-    def _ask_dxf_version(self, default: Optional[str] = None) -> Optional[str]:
-        """Modal dialog letting the user pick the DXF/DWG format
-        version to save as. Returns the chosen version, or None if the
-        dialog was cancelled."""
+    def _ask_export_options(self, default_version: Optional[str] = None):
+        """Single combined dialog for exporting the diff: file path
+        (with a Browse... button that opens the native Save As dialog)
+        and the DXF/DWG format version, together in one window.
+        Returns (path, version), or None if cancelled."""
         dialog = tk.Toplevel(self.root)
-        dialog.title(self.t("version_dialog_title"))
+        dialog.title(self.t("export_dialog_title"))
         dialog.transient(self.root)
         dialog.resizable(False, False)
 
         frame = ttk.Frame(dialog, padding=12)
         frame.pack(fill=tk.BOTH, expand=True)
 
-        ttk.Label(frame, text=self.t("version_dialog_label")).pack(anchor="w")
-        version_var = tk.StringVar(value=default or SUPPORTED_DXF_VERSIONS[-1])
+        ttk.Label(frame, text=self.t("export_dialog_path_label")).grid(
+            row=0, column=0, columnspan=3, sticky="w"
+        )
+        new_path = self.new_var.get().strip()
+        suggested = Path(new_path).with_name(Path(new_path).stem + "_diff.dxf") if new_path else Path("diff.dxf")
+        path_var = tk.StringVar(value=str(suggested))
+        path_entry = ttk.Entry(frame, textvariable=path_var, width=44)
+        path_entry.grid(row=1, column=0, columnspan=2, sticky="we", pady=(2, 10))
+
+        def browse():
+            chosen = filedialog.asksaveasfilename(
+                parent=dialog,
+                defaultextension=".dxf",
+                initialfile=path_var.get() or None,
+                filetypes=[(self.t("filetype_dxf"), "*.dxf"), (self.t("filetype_dwg"), "*.dwg")],
+            )
+            if chosen:
+                path_var.set(chosen)
+
+        ttk.Button(frame, text=self.t("btn_browse"), command=browse).grid(
+            row=1, column=2, padx=(4, 0), pady=(2, 10)
+        )
+
+        ttk.Label(frame, text=self.t("version_dialog_label")).grid(
+            row=2, column=0, columnspan=3, sticky="w"
+        )
+        version_var = tk.StringVar(value=default_version or SUPPORTED_DXF_VERSIONS[-1])
         combo = ttk.Combobox(
             frame,
             textvariable=version_var,
@@ -491,15 +512,22 @@ class DxfDiffApp:
             state="readonly",
             width=12,
         )
-        combo.pack(anchor="w", pady=(4, 8))
+        combo.grid(row=3, column=0, sticky="w", pady=(2, 4))
 
         ttk.Label(
-            frame, text=self.t("version_dialog_hint"), wraplength=320, foreground="#666"
-        ).pack(anchor="w", pady=(0, 12))
+            frame, text=self.t("version_dialog_hint"), wraplength=360, foreground="#666"
+        ).grid(row=4, column=0, columnspan=3, sticky="w", pady=(0, 12))
 
-        result = {"version": None}
+        result = {"path": None, "version": None}
 
         def on_ok():
+            path = path_var.get().strip()
+            if not path:
+                messagebox.showwarning(
+                    self.t("export_dialog_title"), self.t("msg_export_path_required"), parent=dialog
+                )
+                return
+            result["path"] = path
             result["version"] = version_var.get()
             dialog.destroy()
 
@@ -507,11 +535,13 @@ class DxfDiffApp:
             dialog.destroy()
 
         btn_row = ttk.Frame(frame)
-        btn_row.pack(fill=tk.X)
+        btn_row.grid(row=5, column=0, columnspan=3, sticky="e")
         ttk.Button(btn_row, text=self.t("btn_cancel"), command=on_cancel).pack(
             side=tk.RIGHT, padx=(4, 0)
         )
         ttk.Button(btn_row, text=self.t("btn_ok"), command=on_ok).pack(side=tk.RIGHT)
+
+        frame.columnconfigure(1, weight=1)
 
         dialog.protocol("WM_DELETE_WINDOW", on_cancel)
         dialog.bind("<Return>", lambda _e: on_ok())
@@ -523,9 +553,13 @@ class DxfDiffApp:
         dialog.geometry(f"+{max(x, 0)}+{max(y, 0)}")
 
         dialog.grab_set()
-        combo.focus_set()
+        path_entry.focus_set()
+        path_entry.icursor(tk.END)
         self.root.wait_window(dialog)
-        return result["version"]
+
+        if result["path"] is None:
+            return None
+        return result["path"], result["version"]
 
     def export_image(self):
         if self.target_doc is None:
