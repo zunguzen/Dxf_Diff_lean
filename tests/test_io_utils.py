@@ -3,6 +3,7 @@ import pytest
 
 from dxfdiff.io_utils import (
     DEFAULT_DWG_VERSION,
+    SUPPORTED_DXF_VERSIONS,
     UnsupportedFileFormat,
     is_dwg,
     load_document,
@@ -71,6 +72,32 @@ def test_save_document_rejects_unsupported_extension(tmp_path):
     doc = ezdxf.new("R2010")
     with pytest.raises(UnsupportedFileFormat):
         save_document(doc, tmp_path / "out.bad")
+
+
+def test_save_document_defaults_to_the_documents_own_version(tmp_path):
+    doc = ezdxf.new("R2018")
+    doc.modelspace().add_line((0, 0), (1, 1))
+    out = tmp_path / "out.dxf"
+
+    save_document(doc, out)
+
+    assert ezdxf.readfile(str(out)).dxfversion == "AC1032"
+
+
+def test_save_document_version_override_writes_requested_version(tmp_path):
+    doc = ezdxf.new("R2018")
+    doc.modelspace().add_line((0, 0), (1, 1))
+    out = tmp_path / "out.dxf"
+
+    save_document(doc, out, version="R2013")
+
+    assert ezdxf.readfile(str(out)).dxfversion == "AC1027"
+
+
+def test_supported_dxf_versions_are_all_valid_ezdxf_versions():
+    for version in SUPPORTED_DXF_VERSIONS:
+        doc = ezdxf.new(version)  # raises DXFVersionError if not a real, supported version
+        assert doc is not None
 
 
 @pytest.mark.skipif(odafc_available(), reason="only exercises the not-installed error path")

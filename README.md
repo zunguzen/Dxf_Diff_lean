@@ -85,7 +85,23 @@ forced active (`$TILEMODE`), and the `*Active` viewport is centered on
 everything. Without this, opening the file could show an empty area or
 a leftover paperspace layout tab - most noticeable in `--overlay` mode,
 since it inherits whatever view/active-tab the new file was last saved
-with.
+with. In `--overlay` mode, added/modified-new entities that are block
+references (`INSERT`) reuse the new file's own block definition instead
+of re-importing it as a spurious duplicate (e.g. `CHAIR` becoming
+`CHAIR`+`CHAIR0`) - the kind of redundant structure that can make a
+strict viewer flag the file for an automatic repair pass on open.
+
+### File version
+
+Pick the DXF/DWG format version to save `-o/--output` as with
+`--dxf-version` (CLI) or the version picker dialog shown before saving
+in the GUI ("Export Diff File..."). This matters because CAD
+applications can only open files up to their own format generation -
+e.g. AutoCAD 2013 through 2017 all use the "R2013" format and cannot
+open a file saved in a newer one at all. If you don't pick one, a
+`.dxf` keeps whichever version it already has (usually inherited from
+the new file) and a `.dwg` defaults to R2018 - explicitly choosing a
+version matching your actual CAD software avoids that mismatch.
 
 ## Install
 
@@ -158,6 +174,8 @@ Key options (`dxfdiff compare -h` for the full list):
 - `-o/--output FILE.dxf|FILE.dwg` - write the color-coded diff as DXF or DWG
 - `--overlay` - write the full new file with the diff overlaid as extra layers, instead
   of a minimal diff-only document - see "Export modes" above
+- `--dxf-version {R2000,R2004,R2007,R2010,R2013,R2018}` - format version for `-o/--output`
+  (default: the new file's own version, or R2018 for a fresh `.dwg`) - see "File version" above
 - `--png FILE.png` / `--svg FILE.svg` - render an image
 - `--precision N` - decimal places used to compare coordinates (default 4)
 - `--max-move-distance D` - cap how far an entity can move and still count as "modified" instead of separate removed+added (default: auto, 10% of the drawing's bounding-box diagonal)
@@ -188,11 +206,13 @@ run the comparison on a background thread with a progress bar and
 staged status text (reading files, converting DWG, comparing,
 rendering), pan/zoom the rendered diff, toggle visibility per diff
 category, browse the list of individual changes, and export the result
-as DXF, DWG or an image. The UI stays responsive throughout since the
-file loading/conversion, diffing and DXF rendering all happen off the
-main thread. Starting a new comparison always clears the previous
-drawing/results first, so nothing from an earlier run lingers on
-screen or in the pan/zoom history.
+as DXF, DWG or an image. Exporting as DXF/DWG shows a version-picker
+dialog first (see "File version" above) so you can match your CAD
+application's format generation. The UI stays responsive throughout
+since the file loading/conversion, diffing and DXF rendering all
+happen off the main thread. Starting a new comparison always clears
+the previous drawing/results first, so nothing from an earlier run
+lingers on screen or in the pan/zoom history.
 
 ### Block references
 

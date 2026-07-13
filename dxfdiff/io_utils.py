@@ -7,6 +7,7 @@ the free ODA File Converter to convert the file to DXF on the fly.
 from __future__ import annotations
 
 from pathlib import Path
+from typing import Optional
 
 import ezdxf
 from ezdxf.document import Drawing
@@ -27,6 +28,12 @@ SUPPORTED_EXTENSIONS = (".dxf", ".dwg")
 # versions can masquerade as huge geometric diffs. Pin both to a single,
 # modern, widely-supported version instead.
 DEFAULT_DWG_VERSION = "R2018"
+
+# Offered to the user when saving, oldest to newest. AutoCAD can only open
+# files up to its own format generation (e.g. AutoCAD 2013-2017 all use the
+# "R2013" format and cannot open a native "R2018" file at all), so letting
+# the user pick avoids exporting something their own CAD version can't read.
+SUPPORTED_DXF_VERSIONS = ["R2000", "R2004", "R2007", "R2010", "R2013", "R2018"]
 
 
 class UnsupportedFileFormat(ValueError):
@@ -86,12 +93,20 @@ def load_document(path, on_progress=None, dwg_version=DEFAULT_DWG_VERSION) -> Dr
     )
 
 
-def save_document(doc: Drawing, path, on_progress=None) -> None:
+def save_document(doc: Drawing, path, on_progress=None, version: Optional[str] = None) -> None:
     """Write a Drawing to a .dxf or .dwg file (the latter via the ODA
     File Converter, converting a temporary DXF).
 
     on_progress, if given, is called as on_progress(stage_key, name=...)
     with stage_key one of "write_dxf"/"write_dwg".
+
+    version, if given (one of SUPPORTED_DXF_VERSIONS, e.g. "R2013"),
+    overrides the DXF/DWG format version to save as - otherwise a .dxf
+    is written using `doc`'s own current version (whatever it inherited
+    from the source file(s)) and a .dwg defaults to DEFAULT_DWG_VERSION.
+    Pick an explicit version to match the target CAD application's own
+    format generation (e.g. AutoCAD 2013-2017 all need "R2013" or
+    older - they cannot open a newer-format file at all).
     """
     path = Path(path)
     path.parent.mkdir(parents=True, exist_ok=True)
@@ -100,6 +115,8 @@ def save_document(doc: Drawing, path, on_progress=None) -> None:
     if suffix == ".dxf":
         if on_progress:
             on_progress("write_dxf", name=path.name)
+        if version:
+            doc.dxfversion = version
         doc.saveas(str(path))
         return
 
@@ -109,7 +126,9 @@ def save_document(doc: Drawing, path, on_progress=None) -> None:
         if on_progress:
             on_progress("write_dwg", name=path.name)
         try:
-            odafc.export_dwg(doc, str(path), version=DEFAULT_DWG_VERSION, audit=True, replace=True)
+            odafc.export_dwg(
+                doc, str(path), version=version or DEFAULT_DWG_VERSION, audit=True, replace=True
+            )
         except odafc.ODAFCNotInstalledError as exc:
             raise RuntimeError(ODA_DOWNLOAD_HINT) from exc
         except odafc.ODAFCError as exc:

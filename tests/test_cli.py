@@ -140,3 +140,15 @@ def test_cli_overlay_preserves_new_file_structure(tmp_path):
     f = status_layer_filter({"removed", "added", "modified_old", "modified_new", "unchanged"})
     visible_types = sorted(e.dxftype() for e in overlay_doc.modelspace() if f(e))
     assert visible_types == ["CIRCLE", "LINE", "LINE"]  # exactly new.dxf's own 3 entities
+
+
+def test_cli_dxf_version_flag_controls_output_version(tmp_path):
+    old_path, new_path = _write_fixtures(tmp_path)
+    out = tmp_path / "diff.dxf"
+
+    exit_code = main(
+        ["compare", str(old_path), str(new_path), "-o", str(out), "--dxf-version", "R2013", "-q"]
+    )
+
+    assert exit_code == 0
+    assert ezdxf.readfile(str(out)).dxfversion == "AC1027"

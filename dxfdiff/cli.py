@@ -19,7 +19,7 @@ import ezdxf
 
 from . import __version__
 from .core import diff_documents
-from .io_utils import UnsupportedFileFormat, load_document, save_document
+from .io_utils import SUPPORTED_DXF_VERSIONS, UnsupportedFileFormat, load_document, save_document
 from .render import build_diff_document, render_to_file
 from .report import format_text_report, lopsided_warning_text, to_dict
 
@@ -68,6 +68,15 @@ def build_parser() -> argparse.ArgumentParser:
         "entities. Turning off the DIFF_* layers in a CAD viewer then shows "
         "exactly the unmodified new file. --no-unchanged is ignored in this "
         "mode (unchanged entities are already native, no separate copy).",
+    )
+    compare.add_argument(
+        "--dxf-version",
+        choices=SUPPORTED_DXF_VERSIONS,
+        default=None,
+        help="DXF/DWG format version for -o/--output (default: the new file's own "
+        "version, or R2018 for a fresh .dwg). Pick one matching your target CAD "
+        "application's format generation - e.g. AutoCAD 2013-2017 all use R2013 "
+        "and cannot open a newer-format file at all.",
     )
     compare.add_argument(
         "--precision",
@@ -181,7 +190,9 @@ def run_compare(args) -> int:
         )
         if args.output:
             try:
-                save_document(target_doc, args.output, on_progress=_progress)
+                save_document(
+                    target_doc, args.output, on_progress=_progress, version=args.dxf_version
+                )
             except (UnsupportedFileFormat, RuntimeError) as e:
                 print(f"error: {e}", file=sys.stderr)
                 return 2

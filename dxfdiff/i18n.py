@@ -101,6 +101,24 @@ TRANSLATIONS: dict[str, dict[str, str]] = {
         "ru": "Сохранять структуру нового файла (наложение)",
         "en": "Preserve new file structure (overlay diff)",
     },
+    "version_dialog_title": {
+        "ru": "Версия файла",
+        "en": "File version",
+    },
+    "version_dialog_label": {
+        "ru": "Сохранить в формате версии:",
+        "en": "Save in format version:",
+    },
+    "version_dialog_hint": {
+        "ru": "Выберите версию, которую понимает ваша CAD-программа (например, "
+        "AutoCAD 2013–2017 используют формат R2013 и не могут открыть "
+        "более новый).",
+        "en": "Pick the version your CAD application actually supports (e.g. "
+        "AutoCAD 2013-2017 all use the R2013 format and cannot open a "
+        "newer one).",
+    },
+    "btn_ok": {"ru": "ОК", "en": "OK"},
+    "btn_cancel": {"ru": "Отмена", "en": "Cancel"},
     "progress_read_dxf": {"ru": "Чтение {name}...", "en": "Reading {name}..."},
     "progress_read_dwg": {
         "ru": "Конвертация {name} через ODA File Converter...",

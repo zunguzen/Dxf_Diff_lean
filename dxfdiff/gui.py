@@ -20,7 +20,7 @@ from typing import Optional
 
 from . import i18n
 from .core import DiffResult, describe_entity, diff_documents, modification_summary
-from .io_utils import load_document, save_document
+from .io_utils import SUPPORTED_DXF_VERSIONS, load_document, save_document
 from .render import STATUS_STYLE, build_diff_document, render_to_axes, status_layer_filter
 
 ACI_TO_HEX = {
@@ -447,12 +447,77 @@ class DxfDiffApp:
         )
         if not path:
             return
+
+        from ezdxf.lldxf.const import acad_release
+
+        default_version = acad_release.get(self.target_doc.dxfversion)
+        version = self._ask_dxf_version(default=default_version)
+        if version is None:
+            return
+
         try:
-            save_document(self.target_doc, path)
+            save_document(self.target_doc, path, version=version)
         except Exception as exc:  # noqa: BLE001
             messagebox.showerror("dxfdiff", self.t("msg_export_failed", err=exc))
             return
         self.status_var.set(self.t("msg_saved_diff", path=path))
+
+    def _ask_dxf_version(self, default: Optional[str] = None) -> Optional[str]:
+        """Modal dialog letting the user pick the DXF/DWG format
+        version to save as. Returns the chosen version, or None if the
+        dialog was cancelled."""
+        dialog = tk.Toplevel(self.root)
+        dialog.title(self.t("version_dialog_title"))
+        dialog.transient(self.root)
+        dialog.resizable(False, False)
+
+        frame = ttk.Frame(dialog, padding=12)
+        frame.pack(fill=tk.BOTH, expand=True)
+
+        ttk.Label(frame, text=self.t("version_dialog_label")).pack(anchor="w")
+        version_var = tk.StringVar(value=default or SUPPORTED_DXF_VERSIONS[-1])
+        combo = ttk.Combobox(
+            frame,
+            textvariable=version_var,
+            values=SUPPORTED_DXF_VERSIONS,
+            state="readonly",
+            width=12,
+        )
+        combo.pack(anchor="w", pady=(4, 8))
+
+        ttk.Label(
+            frame, text=self.t("version_dialog_hint"), wraplength=320, foreground="#666"
+        ).pack(anchor="w", pady=(0, 12))
+
+        result = {"version": None}
+
+        def on_ok():
+            result["version"] = version_var.get()
+            dialog.destroy()
+
+        def on_cancel():
+            dialog.destroy()
+
+        btn_row = ttk.Frame(frame)
+        btn_row.pack(fill=tk.X)
+        ttk.Button(btn_row, text=self.t("btn_cancel"), command=on_cancel).pack(
+            side=tk.RIGHT, padx=(4, 0)
+        )
+        ttk.Button(btn_row, text=self.t("btn_ok"), command=on_ok).pack(side=tk.RIGHT)
+
+        dialog.protocol("WM_DELETE_WINDOW", on_cancel)
+        dialog.bind("<Return>", lambda _e: on_ok())
+        dialog.bind("<Escape>", lambda _e: on_cancel())
+
+        dialog.update_idletasks()
+        x = self.root.winfo_rootx() + (self.root.winfo_width() - dialog.winfo_width()) // 2
+        y = self.root.winfo_rooty() + (self.root.winfo_height() - dialog.winfo_height()) // 2
+        dialog.geometry(f"+{max(x, 0)}+{max(y, 0)}")
+
+        dialog.grab_set()
+        combo.focus_set()
+        self.root.wait_window(dialog)
+        return result["version"]
 
     def export_image(self):
         if self.target_doc is None:
