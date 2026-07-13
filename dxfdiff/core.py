@@ -228,15 +228,50 @@ class DiffResult:
         return None
 
 
+def _explode_insert(entity, effective_layer=None):
+    """Recursively yield an INSERT's transformed content instead of the
+    INSERT itself, using ezdxf's non-destructive virtual_entities() (the
+    source document/block definitions are never modified).
+
+    Entities left on layer "0" inside a block conventionally "float" to
+    whatever layer the containing INSERT is on (nested to the outermost
+    still-in-force layer), so that's propagated here too - otherwise
+    --layers/--ignore-layers filtering on the effective layer would
+    silently miss them.
+    """
+    parent_layer = effective_layer if effective_layer is not None else entity.dxf.layer
+    try:
+        children = list(entity.virtual_entities())
+    except Exception:
+        yield entity  # exploding unsupported/failed: fall back to the atomic INSERT
+        return
+    for child in children:
+        if child.dxf.hasattr("layer") and child.dxf.layer == "0":
+            child.dxf.layer = parent_layer
+        if child.dxftype() == "INSERT":
+            yield from _explode_insert(child, effective_layer=parent_layer)
+        else:
+            yield child
+
+
 def extract_entities(
     doc: Drawing,
     layers: Optional[Iterable[str]] = None,
     ignore_layers: Optional[Iterable[str]] = None,
     entity_types: Optional[Iterable[str]] = None,
     include_paperspace: bool = False,
+    explode_blocks: bool = False,
 ) -> list:
     """Flatten modelspace (and optionally paperspace layouts) into a
-    plain list of entities, applying optional layer/type filters."""
+    plain list of entities, applying optional layer/type filters.
+
+    explode_blocks replaces each INSERT (block reference) with its
+    transformed constituent geometry instead of comparing it as a
+    single atomic entity - block references only match as "unchanged"/
+    "modified" if the referenced block, insertion point, rotation and
+    scale are all the same, so a change purely inside a block's
+    definition is otherwise invisible to the diff.
+    """
     layers_set = {l.upper() for l in layers} if layers else None
     ignore_set = {l.upper() for l in ignore_layers} if ignore_layers else None
     types_set = {t.upper() for t in entity_types} if entity_types else None
@@ -252,16 +287,18 @@ def extract_entities(
         for e in space:
             if e.dxftype() in _DEFAULT_IGNORED_TYPES:
                 continue
-            if not e.dxf.hasattr("layer"):
-                continue
-            layer = e.dxf.layer.upper()
-            if layers_set is not None and layer not in layers_set:
-                continue
-            if ignore_set is not None and layer in ignore_set:
-                continue
-            if types_set is not None and e.dxftype() not in types_set:
-                continue
-            entities.append(e)
+            candidates = _explode_insert(e) if explode_blocks and e.dxftype() == "INSERT" else (e,)
+            for c in candidates:
+                if not c.dxf.hasattr("layer"):
+                    continue
+                layer = c.dxf.layer.upper()
+                if layers_set is not None and layer not in layers_set:
+                    continue
+                if ignore_set is not None and layer in ignore_set:
+                    continue
+                if types_set is not None and c.dxftype() not in types_set:
+                    continue
+                entities.append(c)
     return entities
 
 
@@ -380,13 +417,14 @@ def diff_documents(
     ignore_layers: Optional[Iterable[str]] = None,
     entity_types: Optional[Iterable[str]] = None,
     include_paperspace: bool = False,
+    explode_blocks: bool = False,
 ) -> DiffResult:
     """Convenience wrapper: extract entities from both documents and diff them."""
     old_entities = extract_entities(
-        old_doc, layers, ignore_layers, entity_types, include_paperspace
+        old_doc, layers, ignore_layers, entity_types, include_paperspace, explode_blocks
     )
     new_entities = extract_entities(
-        new_doc, layers, ignore_layers, entity_types, include_paperspace
+        new_doc, layers, ignore_layers, entity_types, include_paperspace, explode_blocks
     )
     return diff_entities(old_entities, new_entities, precision, max_move_distance)
 

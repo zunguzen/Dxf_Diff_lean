@@ -52,6 +52,7 @@ class DxfDiffApp:
         self.new_var = tk.StringVar(value=str(new_path) if new_path else "")
         self.precision_var = tk.IntVar(value=4)
         self.include_paperspace_var = tk.BooleanVar(value=False)
+        self.explode_blocks_var = tk.BooleanVar(value=False)
         self.status_var = tk.StringVar(value=self.t("status_initial"))
 
         self.visibility = {status: tk.BooleanVar(value=True) for status in STATUS_STYLE}
@@ -98,6 +99,7 @@ class DxfDiffApp:
         self.browse_new_btn.config(text=self.t("btn_browse"))
         self.compare_btn.config(text=self.t("btn_compare"))
         self.paperspace_cb.config(text=self.t("label_include_paperspace"))
+        self.explode_blocks_cb.config(text=self.t("label_explode_blocks"))
         self.legend_frame.config(text=self.t("legend_title"))
         for status, cb in self.legend_checkbuttons.items():
             cb.config(text=self.t(f"status_{status}"))
@@ -181,6 +183,11 @@ class DxfDiffApp:
             top, text=self.t("label_include_paperspace"), variable=self.include_paperspace_var
         )
         self.paperspace_cb.grid(row=2, column=3, columnspan=2, sticky="w", padx=(16, 0), pady=(4, 0))
+
+        self.explode_blocks_cb = ttk.Checkbutton(
+            top, text=self.t("label_explode_blocks"), variable=self.explode_blocks_var
+        )
+        self.explode_blocks_cb.grid(row=2, column=0, columnspan=3, sticky="w", pady=(4, 0))
 
         self.progress = ttk.Progressbar(top, mode="indeterminate")
         self.progress.grid(row=3, column=0, columnspan=5, sticky="we", pady=(6, 0))
@@ -288,7 +295,13 @@ class DxfDiffApp:
         self.progress.start(12)
         thread = threading.Thread(
             target=self._compare_worker,
-            args=(old_path, new_path, self.precision_var.get(), self.include_paperspace_var.get()),
+            args=(
+                old_path,
+                new_path,
+                self.precision_var.get(),
+                self.include_paperspace_var.get(),
+                self.explode_blocks_var.get(),
+            ),
             daemon=True,
         )
         thread.start()
@@ -317,13 +330,17 @@ class DxfDiffApp:
         text = self.t(f"progress_{stage_key}", **kwargs)
         self.root.after(0, self.status_var.set, text)
 
-    def _compare_worker(self, old_path, new_path, precision, include_paperspace):
+    def _compare_worker(self, old_path, new_path, precision, include_paperspace, explode_blocks):
         try:
             old_doc = load_document(old_path, on_progress=self._report_progress)
             new_doc = load_document(new_path, on_progress=self._report_progress)
             self._report_progress("comparing")
             result = diff_documents(
-                old_doc, new_doc, precision=precision, include_paperspace=include_paperspace
+                old_doc,
+                new_doc,
+                precision=precision,
+                include_paperspace=include_paperspace,
+                explode_blocks=explode_blocks,
             )
             self._report_progress("building")
             target_doc = build_diff_document(result, old_doc, new_doc, include_unchanged=True)

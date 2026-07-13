@@ -70,3 +70,47 @@ def test_cli_fail_on_diff(tmp_path):
 def test_cli_missing_file_exits_nonzero(tmp_path):
     exit_code = main(["compare", str(tmp_path / "missing.dxf"), str(tmp_path / "missing2.dxf"), "-q"])
     assert exit_code == 2
+
+
+def test_cli_explode_blocks_reveals_change_hidden_in_block(tmp_path):
+    old = ezdxf.new("R2010")
+    blk = old.blocks.new("ROOM")
+    blk.add_circle((2, 2), 1, dxfattribs={"layer": "FIXTURES"})
+    old.modelspace().add_blockref("ROOM", (0, 0))
+    old_path = tmp_path / "old.dxf"
+    old.saveas(old_path)
+
+    new = ezdxf.new("R2010")
+    blk2 = new.blocks.new("ROOM")
+    blk2.add_circle((2, 2), 1.5, dxfattribs={"layer": "FIXTURES"})
+    new.modelspace().add_blockref("ROOM", (0, 0))
+    new_path = tmp_path / "new.dxf"
+    new.saveas(new_path)
+
+    atomic_json = tmp_path / "atomic.json"
+    main(["compare", str(old_path), str(new_path), "-q", "--json", str(atomic_json)])
+    assert json.loads(atomic_json.read_text())["summary"] == {
+        "unchanged": 1,
+        "removed": 0,
+        "added": 0,
+        "modified": 0,
+    }
+
+    exploded_json = tmp_path / "exploded.json"
+    main(
+        [
+            "compare",
+            str(old_path),
+            str(new_path),
+            "--explode-blocks",
+            "-q",
+            "--json",
+            str(exploded_json),
+        ]
+    )
+    assert json.loads(exploded_json.read_text())["summary"] == {
+        "unchanged": 0,
+        "removed": 0,
+        "added": 0,
+        "modified": 1,
+    }

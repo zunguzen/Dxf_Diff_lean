@@ -1,7 +1,7 @@
 import ezdxf
 import pytest
 
-from dxfdiff.core import diff_documents, diff_entities, entity_signature
+from dxfdiff.core import diff_documents, diff_entities, entity_signature, extract_entities
 
 
 def _doc():
@@ -185,3 +185,94 @@ def test_lopsided_warning_both_empty_is_none():
 
     assert result.totals() == {"old": 0, "new": 0}
     assert result.lopsided_warning() is None
+
+
+def test_explode_blocks_disabled_by_default():
+    old, old_msp = _doc()
+    blk = old.blocks.new("ROOM")
+    blk.add_circle((2, 2), 1, dxfattribs={"layer": "FIXTURES"})
+    old_msp.add_blockref("ROOM", (0, 0))
+
+    entities = extract_entities(old)
+
+    assert [e.dxftype() for e in entities] == ["INSERT"]
+
+
+def test_explode_blocks_reveals_change_inside_block_definition():
+    old, old_msp = _doc()
+    blk = old.blocks.new("ROOM")
+    blk.add_circle((2, 2), 1, dxfattribs={"layer": "FIXTURES"})
+    old_msp.add_blockref("ROOM", (0, 0))
+
+    new, new_msp = _doc()
+    blk2 = new.blocks.new("ROOM")
+    blk2.add_circle((2, 2), 1.5, dxfattribs={"layer": "FIXTURES"})  # radius changed
+    new_msp.add_blockref("ROOM", (0, 0))
+
+    # atomic: the INSERT itself is identical (same block name/position), so the
+    # change hidden inside the block definition is invisible
+    atomic = diff_documents(old, new)
+    assert atomic.counts() == {"unchanged": 1, "removed": 0, "added": 0, "modified": 0}
+
+    # exploded: the circle's radius change is now visible as "modified"
+    exploded = diff_documents(old, new, explode_blocks=True)
+    assert exploded.counts() == {"unchanged": 0, "removed": 0, "added": 0, "modified": 1}
+    old_e, new_e = exploded.modified[0]
+    assert old_e.dxftype() == "CIRCLE" and old_e.dxf.radius == 1
+    assert new_e.dxftype() == "CIRCLE" and new_e.dxf.radius == 1.5
+
+
+def test_explode_blocks_transforms_geometry_by_insert():
+    old, old_msp = _doc()
+    blk = old.blocks.new("ROOM")
+    blk.add_line((0, 0), (1, 0))
+    old_msp.add_blockref("ROOM", (100, 200))
+
+    entities = extract_entities(old, explode_blocks=True)
+
+    assert len(entities) == 1
+    line = entities[0]
+    assert line.dxftype() == "LINE"
+    assert (line.dxf.start.x, line.dxf.start.y) == (100, 200)
+    assert (line.dxf.end.x, line.dxf.end.y) == (101, 200)
+
+
+def test_explode_blocks_layer_0_floats_to_insert_layer():
+    old, old_msp = _doc()
+    blk = old.blocks.new("ROOM")
+    blk.add_line((0, 0), (1, 0), dxfattribs={"layer": "0"})  # floating layer
+    blk.add_line((0, 1), (1, 1), dxfattribs={"layer": "FIXED"})  # explicit layer stays put
+    old_msp.add_blockref("ROOM", (0, 0), dxfattribs={"layer": "ARCH"})
+
+    entities = extract_entities(old, explode_blocks=True)
+    layers = {e.dxf.layer for e in entities}
+
+    assert layers == {"ARCH", "FIXED"}
+
+
+def test_explode_blocks_handles_nested_inserts():
+    old, old_msp = _doc()
+    base = old.blocks.new("BASE")
+    base.add_line((0, 0), (1, 0))
+    outer = old.blocks.new("OUTER")
+    outer.add_blockref("BASE", (10, 0))
+    old_msp.add_blockref("OUTER", (100, 100))
+
+    entities = extract_entities(old, explode_blocks=True)
+
+    assert len(entities) == 1
+    line = entities[0]
+    assert line.dxftype() == "LINE"
+    assert (round(line.dxf.start.x), round(line.dxf.start.y)) == (110, 100)
+
+
+def test_explode_blocks_respects_layer_filter_on_exploded_geometry():
+    old, old_msp = _doc()
+    blk = old.blocks.new("ROOM")
+    blk.add_line((0, 0), (1, 0), dxfattribs={"layer": "KEEP"})
+    blk.add_line((0, 1), (1, 1), dxfattribs={"layer": "SKIP"})
+    old_msp.add_blockref("ROOM", (0, 0))
+
+    entities = extract_entities(old, explode_blocks=True, ignore_layers=["SKIP"])
+
+    assert [e.dxf.layer for e in entities] == ["KEEP"]

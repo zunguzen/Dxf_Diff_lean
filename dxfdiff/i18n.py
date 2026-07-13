@@ -93,6 +93,10 @@ TRANSLATIONS: dict[str, dict[str, str]] = {
         "ru": "Включая листы (paperspace)",
         "en": "Include paperspace",
     },
+    "label_explode_blocks": {
+        "ru": "Разбирать блоки (INSERT)",
+        "en": "Explode blocks",
+    },
     "progress_read_dxf": {"ru": "Чтение {name}...", "en": "Reading {name}..."},
     "progress_read_dwg": {
         "ru": "Конвертация {name} через ODA File Converter...",

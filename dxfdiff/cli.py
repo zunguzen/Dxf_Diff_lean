@@ -81,6 +81,13 @@ def build_parser() -> argparse.ArgumentParser:
         "--include-paperspace", action="store_true", help="Also diff paperspace layouts"
     )
     compare.add_argument(
+        "--explode-blocks",
+        action="store_true",
+        help="Compare each block reference's (INSERT) actual geometry instead of "
+        "treating it as one atomic entity - needed to see changes made inside a "
+        "block's definition rather than to its position/rotation/scale",
+    )
+    compare.add_argument(
         "--no-unchanged",
         action="store_true",
         help="Omit unchanged geometry from the DXF/image output (summary is unaffected)",
@@ -144,6 +151,7 @@ def run_compare(args) -> int:
         layers=layers,
         ignore_layers=ignore_layers,
         include_paperspace=args.include_paperspace,
+        explode_blocks=args.explode_blocks,
     )
 
     warning_text = lopsided_warning_text(result)

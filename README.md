@@ -116,6 +116,9 @@ Key options (`dxfdiff compare -h` for the full list):
 - `--precision N` - decimal places used to compare coordinates (default 4)
 - `--max-move-distance D` - cap how far an entity can move and still count as "modified" instead of separate removed+added (default: auto, 10% of the drawing's bounding-box diagonal)
 - `--layers L1,L2` / `--ignore-layers L1,L2` - restrict the comparison to specific layers
+- `--include-paperspace` - also diff paperspace layouts (modelspace only by default)
+- `--explode-blocks` - compare each block reference's (`INSERT`) actual geometry instead
+  of treating it as one atomic entity - see "Block references" below
 - `--no-unchanged` - leave unchanged geometry out of the DXF/image output
 - `--hide LIST` - hide diff categories in the rendered image only (`unchanged,removed,added,modified_old,modified_new`)
 - `--json FILE.json` - machine-readable report (summary counts + per-entity descriptions)
@@ -132,16 +135,37 @@ dxfdiff
 ```
 
 The GUI lets you browse for the two files (`.dxf` or `.dwg`), adjust
-precision, optionally include paperspace layouts, run the comparison on
-a background thread with a progress bar and staged status text (reading
-files, converting DWG, comparing, rendering), pan/zoom the rendered
-diff, toggle visibility per diff category, browse the list of
-individual changes, and export the result as DXF, DWG or an image. The
-UI stays responsive throughout since the file loading/conversion,
-diffing and DXF rendering all happen off the main thread. Starting a
-new comparison always clears the previous drawing/results first, so
-nothing from an earlier run lingers on screen or in the pan/zoom
-history.
+precision, optionally include paperspace layouts and/or explode blocks,
+run the comparison on a background thread with a progress bar and
+staged status text (reading files, converting DWG, comparing,
+rendering), pan/zoom the rendered diff, toggle visibility per diff
+category, browse the list of individual changes, and export the result
+as DXF, DWG or an image. The UI stays responsive throughout since the
+file loading/conversion, diffing and DXF rendering all happen off the
+main thread. Starting a new comparison always clears the previous
+drawing/results first, so nothing from an earlier run lingers on
+screen or in the pan/zoom history.
+
+### Block references
+
+By default, a block reference (`INSERT` - furniture, fixtures, room
+labels, etc. inserted as a block) is compared as one atomic entity: it
+only shows as "modified" if the referenced block name, insertion
+point, rotation or scale changes. A change made *inside* the block's
+definition (e.g. a fixture within a "room" block was resized) is
+invisible to the diff by default - the `INSERT` itself still looks
+identical.
+
+Enable `--explode-blocks` (CLI) or "Explode blocks" (GUI) to compare
+each block reference's actual transformed geometry instead. This is
+non-destructive (uses ezdxf's `virtual_entities()`, your files are
+never modified) and correctly handles nested blocks and the "layer 0
+floats to the container's layer" convention. It's off by default
+because it increases entity counts (and therefore comparison time) on
+drawings that make heavy use of blocks, and because block references
+are frequently intentionally atomic (e.g. furniture placed as blocks
+that shouldn't be diffed vertex-by-vertex) - turn it on when you
+specifically need to see inside block definitions.
 
 ### Language
 
@@ -194,14 +218,20 @@ this at a glance. Common causes, roughly in order of likelihood:
   viewer to confirm it actually contains the expected geometry before
   assuming dxfdiff is at fault.
 
+This is different from a change that's hidden *inside a block
+definition* (see "Block references" above) - that shows up as a
+plausible, balanced diff count, just missing the specific change; a
+lopsided diff means large chunks of a file didn't load at all.
+
 ## Limitations
 
 - Comparison operates on modelspace by default (`--include-paperspace`
   / the GUI's "Include paperspace" checkbox to also diff paperspace
   layouts).
 - Block references (`INSERT`) are compared as atomic entities (name,
-  position, rotation, scale) - their internal block definitions are
-  not diffed separately.
+  position, rotation, scale) by default - their internal block
+  definitions are not diffed separately unless `--explode-blocks` /
+  "Explode blocks" is enabled (see "Block references" above).
 - Complex entities without a dedicated geometric extractor (e.g.
   `HATCH`, `DIMENSION`) fall back to a bounding-box signature, which is
   coarser than a full geometric comparison.
