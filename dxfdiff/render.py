@@ -124,7 +124,11 @@ def render_to_axes(doc: Drawing, ax, bg: str = "#FFFFFF", filter_func=None) -> N
     layout_properties = LayoutProperties.from_layout(doc.modelspace())
     if bg is not None:
         layout_properties.set_colors(bg)
-    backend = MatplotlibBackend(ax)
+    # adjust_figure=False: keep the embedding Figure at its own size
+    # (fills the Tk canvas widget) instead of shrinking it to match the
+    # drawing's aspect ratio, which would leave the render pinned small
+    # in a corner of the widget.
+    backend = MatplotlibBackend(ax, adjust_figure=False)
     Frontend(ctx, backend).draw_layout(
         doc.modelspace(),
         finalize=True,
