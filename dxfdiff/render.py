@@ -84,6 +84,13 @@ def _sync_standard_style_from_new(target: Drawing, new_doc: Drawing) -> None:
     case: many drawings use "Standard" as their only, customized text
     style), since Importer.finalize() only imports a table entry that
     doesn't already exist by name.
+
+    TrueType fonts (e.g. "PT Sans Narrow") are a separate case: DXF
+    leaves the plain font *filename* field (dxf.font) blank for them
+    and stores the actual family name/bold/italic flags as "extended
+    font data" instead, which isn't a regular DXF attribute and so
+    needs its own copy step - otherwise the style comes through with
+    a blank font name and falls back to some default font.
     """
     for table_name in ("styles", "dimstyles"):
         target_table = getattr(target, table_name)
@@ -99,6 +106,9 @@ def _sync_standard_style_from_new(target: Drawing, new_doc: Drawing) -> None:
                 target_entry.dxf.set(name, value)
             except Exception:
                 pass
+        if table_name == "styles" and source_entry.has_extended_font_data:
+            family, italic, bold = source_entry.get_extended_font_data()
+            target_entry.set_extended_font_data(family, italic=italic, bold=bold)
 
 
 def _fit_view_to_content(doc: Drawing) -> None:

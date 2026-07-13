@@ -316,3 +316,46 @@ def test_default_export_output_is_a_valid_reloadable_dxf_with_custom_style(tmp_p
 
     reloaded = ezdxf.readfile(str(out))
     assert reloaded.styles.get("Standard").dxf.font == "romans.shx"
+
+
+def _truetype_style_fixtures(family="PT Sans Narrow"):
+    def make(text):
+        doc = ezdxf.new("R2010", setup=True)
+        std = doc.styles.get("Standard")
+        std.dxf.font = ""  # TrueType styles leave the plain filename field blank
+        std.set_extended_font_data(family, italic=False, bold=False)
+        doc.modelspace().add_text(text, dxfattribs={"style": "Standard", "insert": (0, 0)})
+        return doc
+
+    return make("Hello"), make("Hello World")
+
+
+def test_default_export_preserves_truetype_extended_font_data():
+    old, new = _truetype_style_fixtures()
+    result = diff_documents(old, new)
+
+    target = build_diff_document(result, old, new)
+
+    assert target.styles.get("Standard").get_extended_font_data() == ("PT Sans Narrow", False, False)
+    assert target.styles.get("Standard").dxf.font == ""
+
+
+def test_overlay_export_preserves_truetype_extended_font_data():
+    old, new = _truetype_style_fixtures()
+    result = diff_documents(old, new)
+
+    target = build_diff_document(result, old, new, overlay=True)
+
+    assert target.styles.get("Standard").get_extended_font_data() == ("PT Sans Narrow", False, False)
+
+
+def test_truetype_extended_font_data_survives_save_reload(tmp_path):
+    old, new = _truetype_style_fixtures()
+    result = diff_documents(old, new)
+    target = build_diff_document(result, old, new)
+
+    out = tmp_path / "ttf_style.dxf"
+    target.saveas(out)
+
+    reloaded = ezdxf.readfile(str(out))
+    assert reloaded.styles.get("Standard").get_extended_font_data() == ("PT Sans Narrow", False, False)
