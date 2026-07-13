@@ -120,6 +120,15 @@ as DXF, DWG or an image. The UI stays responsive throughout since the
 file loading/conversion, diffing and DXF rendering all happen off the
 main thread.
 
+### Language
+
+The GUI is localized: **Russian by default**, with English available from
+**Preferences > Language**. Switching applies immediately (menus, labels,
+legend, summary, change list and status bar all update on the spot) and
+the choice is remembered for next time in a small per-user settings file
+(`%APPDATA%\dxfdiff\settings.json` on Windows, `~/.config/dxfdiff/settings.json`
+on Linux/macOS).
+
 ## Library usage
 
 ```python

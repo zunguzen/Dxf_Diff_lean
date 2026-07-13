@@ -35,10 +35,10 @@ def test_load_document_reports_progress(tmp_path):
     path = tmp_path / "sample.dxf"
     doc.saveas(path)
 
-    messages = []
-    load_document(path, on_progress=messages.append)
+    calls = []
+    load_document(path, on_progress=lambda key, **kw: calls.append((key, kw)))
 
-    assert any("sample.dxf" in m for m in messages)
+    assert calls == [("read_dxf", {"name": "sample.dxf"})]
 
 
 def test_load_document_rejects_unsupported_extension(tmp_path):

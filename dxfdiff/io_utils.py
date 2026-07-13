@@ -41,23 +41,24 @@ def odafc_available() -> bool:
 def load_document(path, on_progress=None) -> Drawing:
     """Read a .dxf or .dwg file into an ezdxf Drawing.
 
-    on_progress, if given, is called with a short human-readable stage
-    string (e.g. "Converting <name> via ODA File Converter...") before
-    the potentially slow steps, so a caller (CLI/GUI) can surface it.
+    on_progress, if given, is called as on_progress(stage_key, name=...)
+    before the potentially slow steps, where stage_key is one of
+    "read_dxf"/"read_dwg". Callers (CLI/GUI) own the actual wording so
+    each can present it in its own language.
     """
     path = Path(path)
     suffix = path.suffix.lower()
 
     if suffix == ".dxf":
         if on_progress:
-            on_progress(f"Reading {path.name}...")
+            on_progress("read_dxf", name=path.name)
         return ezdxf.readfile(str(path))
 
     if suffix == ".dwg":
         from ezdxf.addons import odafc
 
         if on_progress:
-            on_progress(f"Converting {path.name} via ODA File Converter...")
+            on_progress("read_dwg", name=path.name)
         try:
             return odafc.readfile(str(path))
         except odafc.ODAFCNotInstalledError as exc:
@@ -73,14 +74,18 @@ def load_document(path, on_progress=None) -> Drawing:
 
 def save_document(doc: Drawing, path, on_progress=None) -> None:
     """Write a Drawing to a .dxf or .dwg file (the latter via the ODA
-    File Converter, converting a temporary DXF)."""
+    File Converter, converting a temporary DXF).
+
+    on_progress, if given, is called as on_progress(stage_key, name=...)
+    with stage_key one of "write_dxf"/"write_dwg".
+    """
     path = Path(path)
     path.parent.mkdir(parents=True, exist_ok=True)
     suffix = path.suffix.lower()
 
     if suffix == ".dxf":
         if on_progress:
-            on_progress(f"Writing {path.name}...")
+            on_progress("write_dxf", name=path.name)
         doc.saveas(str(path))
         return
 
@@ -88,7 +93,7 @@ def save_document(doc: Drawing, path, on_progress=None) -> None:
         from ezdxf.addons import odafc
 
         if on_progress:
-            on_progress(f"Converting to {path.name} via ODA File Converter...")
+            on_progress("write_dwg", name=path.name)
         try:
             odafc.export_dwg(doc, str(path), replace=True)
         except odafc.ODAFCNotInstalledError as exc:

@@ -30,6 +30,14 @@ def _split_csv(value):
     return [v.strip() for v in value.split(",") if v.strip()]
 
 
+_PROGRESS_TEMPLATES = {
+    "read_dxf": "Reading {name}...",
+    "read_dwg": "Converting {name} via ODA File Converter...",
+    "write_dxf": "Writing {name}...",
+    "write_dwg": "Converting to {name} via ODA File Converter...",
+}
+
+
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
         prog="dxfdiff",
@@ -111,9 +119,9 @@ def run_compare(args) -> int:
         print(f"error: new file not found: {args.new}", file=sys.stderr)
         return 2
 
-    def _progress(message):
+    def _progress(key, **kwargs):
         if not args.quiet:
-            print(message)
+            print(_PROGRESS_TEMPLATES[key].format(**kwargs))
 
     try:
         old_doc = load_document(args.old, on_progress=_progress)

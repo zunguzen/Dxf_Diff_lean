@@ -1,9 +1,13 @@
 """Tkinter GUI for dxfdiff.
 
-Lets a user pick two DXF files, runs the diff on a background thread
-so the UI never freezes, and displays the color-coded overlay in an
-embedded matplotlib canvas with pan/zoom, a legend, per-category
+Lets a user pick two DXF/DWG files, runs the diff on a background
+thread so the UI never freezes, and displays the color-coded overlay
+in an embedded matplotlib canvas with pan/zoom, a legend, per-category
 visibility toggles and a scrollable list of the individual changes.
+
+The UI is localized (Russian by default, English as an alternative,
+switchable from Preferences > Language); the choice is remembered
+across runs.
 """
 
 from __future__ import annotations
@@ -14,16 +18,10 @@ from pathlib import Path
 from tkinter import filedialog, messagebox, ttk
 from typing import Optional
 
+from . import i18n
 from .core import DiffResult, describe_entity, diff_documents, modification_summary
 from .io_utils import load_document, save_document
 from .render import STATUS_STYLE, build_diff_document, render_to_axes, status_layer_filter
-
-FILE_TYPES = [
-    ("DXF/DWG files", "*.dxf *.dwg"),
-    ("DXF files", "*.dxf"),
-    ("DWG files", "*.dwg"),
-    ("All files", "*.*"),
-]
 
 ACI_TO_HEX = {
     1: "#FF0000",
@@ -46,13 +44,14 @@ def _aci_hex(code: int) -> str:
 class DxfDiffApp:
     def __init__(self, root: tk.Tk, old_path: Optional[Path] = None, new_path: Optional[Path] = None):
         self.root = root
-        self.root.title("dxfdiff - DXF graphical diff")
+        self.lang = i18n.load_language()
+        self.lang_var = tk.StringVar(value=self.lang)
         self.root.geometry("1200x780")
 
         self.old_var = tk.StringVar(value=str(old_path) if old_path else "")
         self.new_var = tk.StringVar(value=str(new_path) if new_path else "")
         self.precision_var = tk.IntVar(value=4)
-        self.status_var = tk.StringVar(value="Pick two DXF/DWG files and click Compare.")
+        self.status_var = tk.StringVar(value=self.t("status_initial"))
 
         self.visibility = {status: tk.BooleanVar(value=True) for status in STATUS_STYLE}
 
@@ -63,26 +62,93 @@ class DxfDiffApp:
 
         self._build_menu()
         self._build_layout()
+        self.root.title(self.t("app_title"))
 
         if self.old_var.get() and self.new_var.get():
             self.root.after(200, self.run_compare)
 
+    # ------------------------------------------------------------- i18n --
+    def t(self, key: str, **kwargs) -> str:
+        return i18n.translate(key, self.lang, **kwargs)
+
+    def _file_types(self):
+        return [
+            (self.t("filetype_dxfdwg"), "*.dxf *.dwg"),
+            (self.t("filetype_dxf"), "*.dxf"),
+            (self.t("filetype_dwg"), "*.dwg"),
+            (self.t("filetype_all"), "*.*"),
+        ]
+
+    def set_language(self, lang: str):
+        if lang == self.lang:
+            return
+        self.lang = lang
+        self.lang_var.set(lang)
+        i18n.save_language(lang)
+        self.retranslate()
+
+    def retranslate(self):
+        self.root.title(self.t("app_title"))
+        self._build_menu()
+        self.old_label.config(text=self.t("label_old_file"))
+        self.new_label.config(text=self.t("label_new_file"))
+        self.precision_label.config(text=self.t("label_precision"))
+        self.browse_old_btn.config(text=self.t("btn_browse"))
+        self.browse_new_btn.config(text=self.t("btn_browse"))
+        self.compare_btn.config(text=self.t("btn_compare"))
+        self.legend_frame.config(text=self.t("legend_title"))
+        for status, cb in self.legend_checkbuttons.items():
+            cb.config(text=self.t(f"status_{status}"))
+        self.summary_frame.config(text=self.t("summary_title"))
+        self.details_frame.config(text=self.t("details_title"))
+        self.details_tree.heading("status", text=self.t("col_status"))
+        self.details_tree.heading("detail", text=self.t("col_detail"))
+
+        if self.diff_result is not None:
+            self._update_summary()
+            self._update_details()
+            counts = self.diff_result.counts()
+            self.status_var.set(
+                self.t(
+                    "status_done",
+                    u=counts["unchanged"],
+                    r=counts["removed"],
+                    a=counts["added"],
+                    m=counts["modified"],
+                )
+            )
+        else:
+            self.status_var.set(self.t("status_initial"))
+
     # ---------------------------------------------------------- layout --
     def _build_menu(self):
         menubar = tk.Menu(self.root)
+
         file_menu = tk.Menu(menubar, tearoff=0)
-        file_menu.add_command(label="Open Old File...", command=self.browse_old)
-        file_menu.add_command(label="Open New File...", command=self.browse_new)
+        file_menu.add_command(label=self.t("menu_open_old"), command=self.browse_old)
+        file_menu.add_command(label=self.t("menu_open_new"), command=self.browse_new)
         file_menu.add_separator()
-        file_menu.add_command(label="Export Diff File...", command=self.export_dxf)
-        file_menu.add_command(label="Export Image...", command=self.export_image)
+        file_menu.add_command(label=self.t("menu_export_diff"), command=self.export_dxf)
+        file_menu.add_command(label=self.t("menu_export_image"), command=self.export_image)
         file_menu.add_separator()
-        file_menu.add_command(label="Exit", command=self.root.quit)
-        menubar.add_cascade(label="File", menu=file_menu)
+        file_menu.add_command(label=self.t("menu_exit"), command=self.root.quit)
+        menubar.add_cascade(label=self.t("menu_file"), menu=file_menu)
+
+        prefs_menu = tk.Menu(menubar, tearoff=0)
+        lang_menu = tk.Menu(prefs_menu, tearoff=0)
+        for code, native_name in i18n.LANGUAGES.items():
+            lang_menu.add_radiobutton(
+                label=native_name,
+                value=code,
+                variable=self.lang_var,
+                command=lambda c=code: self.set_language(c),
+            )
+        prefs_menu.add_cascade(label=self.t("menu_language"), menu=lang_menu)
+        menubar.add_cascade(label=self.t("menu_preferences"), menu=prefs_menu)
 
         help_menu = tk.Menu(menubar, tearoff=0)
-        help_menu.add_command(label="About", command=self._show_about)
-        menubar.add_cascade(label="Help", menu=help_menu)
+        help_menu.add_command(label=self.t("menu_about"), command=self._show_about)
+        menubar.add_cascade(label=self.t("menu_help"), menu=help_menu)
 
         self.root.config(menu=menubar)
 
@@ -90,18 +156,23 @@ class DxfDiffApp:
         top = ttk.Frame(self.root, padding=8)
         top.pack(side=tk.TOP, fill=tk.X)
 
-        ttk.Label(top, text="Old file:").grid(row=0, column=0, sticky="w")
+        self.old_label = ttk.Label(top, text=self.t("label_old_file"))
+        self.old_label.grid(row=0, column=0, sticky="w")
         ttk.Entry(top, textvariable=self.old_var, width=60).grid(row=0, column=1, sticky="we", padx=4)
-        ttk.Button(top, text="Browse...", command=self.browse_old).grid(row=0, column=2)
+        self.browse_old_btn = ttk.Button(top, text=self.t("btn_browse"), command=self.browse_old)
+        self.browse_old_btn.grid(row=0, column=2)
 
-        ttk.Label(top, text="New file:").grid(row=1, column=0, sticky="w")
+        self.new_label = ttk.Label(top, text=self.t("label_new_file"))
+        self.new_label.grid(row=1, column=0, sticky="w")
         ttk.Entry(top, textvariable=self.new_var, width=60).grid(row=1, column=1, sticky="we", padx=4)
-        ttk.Button(top, text="Browse...", command=self.browse_new).grid(row=1, column=2)
+        self.browse_new_btn = ttk.Button(top, text=self.t("btn_browse"), command=self.browse_new)
+        self.browse_new_btn.grid(row=1, column=2)
 
-        ttk.Label(top, text="Precision:").grid(row=0, column=3, padx=(16, 4))
+        self.precision_label = ttk.Label(top, text=self.t("label_precision"))
+        self.precision_label.grid(row=0, column=3, padx=(16, 4))
         ttk.Spinbox(top, from_=0, to=10, textvariable=self.precision_var, width=4).grid(row=0, column=4)
 
-        self.compare_btn = ttk.Button(top, text="Compare", command=self.run_compare)
+        self.compare_btn = ttk.Button(top, text=self.t("btn_compare"), command=self.run_compare)
         self.compare_btn.grid(row=1, column=3, columnspan=2, sticky="we", padx=(16, 0))
 
         self.progress = ttk.Progressbar(top, mode="indeterminate")
@@ -136,35 +207,39 @@ class DxfDiffApp:
         right = ttk.Frame(body, padding=8)
         body.add(right, weight=1)
 
-        legend_frame = ttk.LabelFrame(right, text="Legend / visibility", padding=6)
-        legend_frame.pack(side=tk.TOP, fill=tk.X)
+        self.legend_frame = ttk.LabelFrame(right, text=self.t("legend_title"), padding=6)
+        self.legend_frame.pack(side=tk.TOP, fill=tk.X)
+        self.legend_checkbuttons = {}
         for status, style in STATUS_STYLE.items():
-            row = ttk.Frame(legend_frame)
+            row = ttk.Frame(self.legend_frame)
             row.pack(side=tk.TOP, fill=tk.X, pady=1)
             swatch = tk.Canvas(row, width=16, height=16, highlightthickness=1, highlightbackground="#999")
             swatch.pack(side=tk.LEFT, padx=(0, 6))
             swatch.create_rectangle(0, 0, 16, 16, fill=_aci_hex(style["color"]), outline="")
-            label = status.replace("_", " ").title()
             cb = ttk.Checkbutton(
-                row, text=label, variable=self.visibility[status], command=self.refresh_render
+                row,
+                text=self.t(f"status_{status}"),
+                variable=self.visibility[status],
+                command=self.refresh_render,
             )
             cb.pack(side=tk.LEFT)
+            self.legend_checkbuttons[status] = cb
 
-        summary_frame = ttk.LabelFrame(right, text="Summary", padding=6)
-        summary_frame.pack(side=tk.TOP, fill=tk.X, pady=(8, 0))
-        self.summary_text = tk.Text(summary_frame, height=6, width=36, state=tk.DISABLED)
+        self.summary_frame = ttk.LabelFrame(right, text=self.t("summary_title"), padding=6)
+        self.summary_frame.pack(side=tk.TOP, fill=tk.X, pady=(8, 0))
+        self.summary_text = tk.Text(self.summary_frame, height=6, width=36, state=tk.DISABLED)
         self.summary_text.pack(fill=tk.X)
 
-        details_frame = ttk.LabelFrame(right, text="Changes", padding=6)
-        details_frame.pack(side=tk.TOP, fill=tk.BOTH, expand=True, pady=(8, 0))
+        self.details_frame = ttk.LabelFrame(right, text=self.t("details_title"), padding=6)
+        self.details_frame.pack(side=tk.TOP, fill=tk.BOTH, expand=True, pady=(8, 0))
         self.details_tree = ttk.Treeview(
-            details_frame, columns=("status", "detail"), show="headings", height=15
+            self.details_frame, columns=("status", "detail"), show="headings", height=15
         )
-        self.details_tree.heading("status", text="Status")
-        self.details_tree.heading("detail", text="Detail")
+        self.details_tree.heading("status", text=self.t("col_status"))
+        self.details_tree.heading("detail", text=self.t("col_detail"))
         self.details_tree.column("status", width=80, anchor="w")
         self.details_tree.column("detail", width=260, anchor="w")
-        vsb = ttk.Scrollbar(details_frame, orient="vertical", command=self.details_tree.yview)
+        vsb = ttk.Scrollbar(self.details_frame, orient="vertical", command=self.details_tree.yview)
         self.details_tree.configure(yscrollcommand=vsb.set)
         self.details_tree.pack(side=tk.LEFT, fill=tk.BOTH, expand=True)
         vsb.pack(side=tk.RIGHT, fill=tk.Y)
@@ -174,12 +249,12 @@ class DxfDiffApp:
 
     # ------------------------------------------------------------ actions --
     def browse_old(self):
-        path = filedialog.askopenfilename(title="Select old file", filetypes=FILE_TYPES)
+        path = filedialog.askopenfilename(title=self.t("dialog_select_old"), filetypes=self._file_types())
         if path:
             self.old_var.set(path)
 
     def browse_new(self):
-        path = filedialog.askopenfilename(title="Select new file", filetypes=FILE_TYPES)
+        path = filedialog.askopenfilename(title=self.t("dialog_select_new"), filetypes=self._file_types())
         if path:
             self.new_var.set(path)
 
@@ -187,17 +262,17 @@ class DxfDiffApp:
         old_path = self.old_var.get().strip()
         new_path = self.new_var.get().strip()
         if not old_path or not new_path:
-            messagebox.showwarning("dxfdiff", "Please select both an old and a new DXF file.")
+            messagebox.showwarning("dxfdiff", self.t("msg_select_both"))
             return
         if not Path(old_path).exists():
-            messagebox.showerror("dxfdiff", f"File not found:\n{old_path}")
+            messagebox.showerror("dxfdiff", self.t("msg_file_not_found", path=old_path))
             return
         if not Path(new_path).exists():
-            messagebox.showerror("dxfdiff", f"File not found:\n{new_path}")
+            messagebox.showerror("dxfdiff", self.t("msg_file_not_found", path=new_path))
             return
 
         self.compare_btn.config(state=tk.DISABLED)
-        self.status_var.set("Comparing...")
+        self.status_var.set(self.t("status_comparing"))
         self.progress.grid()
         self.progress.start(12)
         thread = threading.Thread(
@@ -205,16 +280,17 @@ class DxfDiffApp:
         )
         thread.start()
 
-    def _report_progress(self, message: str):
-        self.root.after(0, self.status_var.set, message)
+    def _report_progress(self, stage_key: str, **kwargs):
+        text = self.t(f"progress_{stage_key}", **kwargs)
+        self.root.after(0, self.status_var.set, text)
 
     def _compare_worker(self, old_path, new_path, precision):
         try:
             old_doc = load_document(old_path, on_progress=self._report_progress)
             new_doc = load_document(new_path, on_progress=self._report_progress)
-            self._report_progress("Comparing entities...")
+            self._report_progress("comparing")
             result = diff_documents(old_doc, new_doc, precision=precision)
-            self._report_progress("Building diff drawing...")
+            self._report_progress("building")
             target_doc = build_diff_document(result, old_doc, new_doc, include_unchanged=True)
         except Exception as exc:  # noqa: BLE001 - surface any failure to the user
             self.root.after(0, self._compare_failed, exc)
@@ -225,8 +301,8 @@ class DxfDiffApp:
         self.compare_btn.config(state=tk.NORMAL)
         self.progress.stop()
         self.progress.grid_remove()
-        self.status_var.set("Failed.")
-        messagebox.showerror("dxfdiff", f"Comparison failed:\n{exc}")
+        self.status_var.set(self.t("status_failed"))
+        messagebox.showerror("dxfdiff", self.t("msg_compare_failed", err=exc))
 
     def _compare_done(self, old_doc, new_doc, result: DiffResult, target_doc):
         self.old_doc, self.new_doc = old_doc, new_doc
@@ -240,8 +316,13 @@ class DxfDiffApp:
         self.refresh_render()
         counts = result.counts()
         self.status_var.set(
-            f"Done. unchanged={counts['unchanged']} removed={counts['removed']} "
-            f"added={counts['added']} modified={counts['modified']}"
+            self.t(
+                "status_done",
+                u=counts["unchanged"],
+                r=counts["removed"],
+                a=counts["added"],
+                m=counts["modified"],
+            )
         )
 
     def refresh_render(self):
@@ -255,7 +336,7 @@ class DxfDiffApp:
         try:
             render_to_axes(self.target_doc, self.ax, filter_func=filter_func)
         except Exception as exc:  # noqa: BLE001
-            messagebox.showerror("dxfdiff", f"Rendering failed:\n{exc}")
+            messagebox.showerror("dxfdiff", self.t("msg_render_failed", err=exc))
             return
         self.canvas.draw_idle()
 
@@ -264,49 +345,52 @@ class DxfDiffApp:
         self.summary_text.config(state=tk.NORMAL)
         self.summary_text.delete("1.0", tk.END)
         lines = [
-            f"Unchanged : {counts['unchanged']}",
-            f"Removed   : {counts['removed']}",
-            f"Added     : {counts['added']}",
-            f"Modified  : {counts['modified']}",
+            self.t("summary_unchanged", n=counts["unchanged"]),
+            self.t("summary_removed", n=counts["removed"]),
+            self.t("summary_added", n=counts["added"]),
+            self.t("summary_modified", n=counts["modified"]),
         ]
         if self.diff_result.is_identical:
             lines.append("")
-            lines.append("Drawings are identical.")
+            lines.append(self.t("summary_identical"))
         self.summary_text.insert(tk.END, "\n".join(lines))
         self.summary_text.config(state=tk.DISABLED)
 
     def _update_details(self):
         self.details_tree.delete(*self.details_tree.get_children())
         for e in self.diff_result.removed:
-            self.details_tree.insert("", tk.END, values=("removed", describe_entity(e)))
+            self.details_tree.insert("", tk.END, values=(self.t("value_removed"), describe_entity(e)))
         for e in self.diff_result.added:
-            self.details_tree.insert("", tk.END, values=("added", describe_entity(e)))
+            self.details_tree.insert("", tk.END, values=(self.t("value_added"), describe_entity(e)))
         for old_e, new_e in self.diff_result.modified:
-            self.details_tree.insert("", tk.END, values=("modified", modification_summary(old_e, new_e)))
+            self.details_tree.insert(
+                "", tk.END, values=(self.t("value_modified"), modification_summary(old_e, new_e))
+            )
 
     def export_dxf(self):
         if self.target_doc is None:
-            messagebox.showinfo("dxfdiff", "Run a comparison first.")
+            messagebox.showinfo("dxfdiff", self.t("msg_run_compare_first"))
             return
         path = filedialog.asksaveasfilename(
             defaultextension=".dxf",
-            filetypes=[("DXF files", "*.dxf"), ("DWG files", "*.dwg")],
+            filetypes=[(self.t("filetype_dxf"), "*.dxf"), (self.t("filetype_dwg"), "*.dwg")],
         )
         if not path:
             return
         try:
             save_document(self.target_doc, path)
         except Exception as exc:  # noqa: BLE001
-            messagebox.showerror("dxfdiff", f"Export failed:\n{exc}")
+            messagebox.showerror("dxfdiff", self.t("msg_export_failed", err=exc))
             return
-        self.status_var.set(f"Diff file saved to {path}")
+        self.status_var.set(self.t("msg_saved_diff", path=path))
 
     def export_image(self):
         if self.target_doc is None:
-            messagebox.showinfo("dxfdiff", "Run a comparison first.")
+            messagebox.showinfo("dxfdiff", self.t("msg_run_compare_first"))
             return
         path = filedialog.asksaveasfilename(
-            defaultextension=".png", filetypes=[("PNG image", "*.png"), ("SVG image", "*.svg")]
+            defaultextension=".png",
+            filetypes=[(self.t("filetype_png"), "*.png"), (self.t("filetype_svg"), "*.svg")],
         )
         if not path:
             return
@@ -315,16 +399,10 @@ class DxfDiffApp:
         hidden = [status for status, var in self.visibility.items() if not var.get()]
         filter_func = status_layer_filter(hidden)
         render_to_file(self.target_doc, path, filter_func=filter_func)
-        self.status_var.set(f"Diff image saved to {path}")
+        self.status_var.set(self.t("msg_saved_image", path=path))
 
     def _show_about(self):
-        messagebox.showinfo(
-            "About dxfdiff",
-            "dxfdiff - graphical diff for DXF drawings\n"
-            "Built with ezdxf and matplotlib.\n\n"
-            "Colors: gray=unchanged, red=removed, green=added, "
-            "orange=modified(old), cyan=modified(new).",
-        )
+        messagebox.showinfo(self.t("about_title"), self.t("about_text"))
 
 
 def launch(old_path: Optional[Path] = None, new_path: Optional[Path] = None):
