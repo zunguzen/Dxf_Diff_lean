@@ -14,10 +14,16 @@ from pathlib import Path
 from tkinter import filedialog, messagebox, ttk
 from typing import Optional
 
-import ezdxf
-
 from .core import DiffResult, describe_entity, diff_documents, modification_summary
+from .io_utils import load_document, save_document
 from .render import STATUS_STYLE, build_diff_document, render_to_axes, status_layer_filter
+
+FILE_TYPES = [
+    ("DXF/DWG files", "*.dxf *.dwg"),
+    ("DXF files", "*.dxf"),
+    ("DWG files", "*.dwg"),
+    ("All files", "*.*"),
+]
 
 ACI_TO_HEX = {
     1: "#FF0000",
@@ -46,7 +52,7 @@ class DxfDiffApp:
         self.old_var = tk.StringVar(value=str(old_path) if old_path else "")
         self.new_var = tk.StringVar(value=str(new_path) if new_path else "")
         self.precision_var = tk.IntVar(value=4)
-        self.status_var = tk.StringVar(value="Pick two DXF files and click Compare.")
+        self.status_var = tk.StringVar(value="Pick two DXF/DWG files and click Compare.")
 
         self.visibility = {status: tk.BooleanVar(value=True) for status in STATUS_STYLE}
 
@@ -65,10 +71,10 @@ class DxfDiffApp:
     def _build_menu(self):
         menubar = tk.Menu(self.root)
         file_menu = tk.Menu(menubar, tearoff=0)
-        file_menu.add_command(label="Open Old DXF...", command=self.browse_old)
-        file_menu.add_command(label="Open New DXF...", command=self.browse_new)
+        file_menu.add_command(label="Open Old File...", command=self.browse_old)
+        file_menu.add_command(label="Open New File...", command=self.browse_new)
         file_menu.add_separator()
-        file_menu.add_command(label="Export Diff DXF...", command=self.export_dxf)
+        file_menu.add_command(label="Export Diff File...", command=self.export_dxf)
         file_menu.add_command(label="Export Image...", command=self.export_image)
         file_menu.add_separator()
         file_menu.add_command(label="Exit", command=self.root.quit)
@@ -84,11 +90,11 @@ class DxfDiffApp:
         top = ttk.Frame(self.root, padding=8)
         top.pack(side=tk.TOP, fill=tk.X)
 
-        ttk.Label(top, text="Old DXF:").grid(row=0, column=0, sticky="w")
+        ttk.Label(top, text="Old file:").grid(row=0, column=0, sticky="w")
         ttk.Entry(top, textvariable=self.old_var, width=60).grid(row=0, column=1, sticky="we", padx=4)
         ttk.Button(top, text="Browse...", command=self.browse_old).grid(row=0, column=2)
 
-        ttk.Label(top, text="New DXF:").grid(row=1, column=0, sticky="w")
+        ttk.Label(top, text="New file:").grid(row=1, column=0, sticky="w")
         ttk.Entry(top, textvariable=self.new_var, width=60).grid(row=1, column=1, sticky="we", padx=4)
         ttk.Button(top, text="Browse...", command=self.browse_new).grid(row=1, column=2)
 
@@ -97,6 +103,10 @@ class DxfDiffApp:
 
         self.compare_btn = ttk.Button(top, text="Compare", command=self.run_compare)
         self.compare_btn.grid(row=1, column=3, columnspan=2, sticky="we", padx=(16, 0))
+
+        self.progress = ttk.Progressbar(top, mode="indeterminate")
+        self.progress.grid(row=2, column=0, columnspan=5, sticky="we", pady=(6, 0))
+        self.progress.grid_remove()  # hidden until a comparison is running
 
         top.columnconfigure(1, weight=1)
 
@@ -164,12 +174,12 @@ class DxfDiffApp:
 
     # ------------------------------------------------------------ actions --
     def browse_old(self):
-        path = filedialog.askopenfilename(title="Select old DXF", filetypes=[("DXF files", "*.dxf"), ("All files", "*.*")])
+        path = filedialog.askopenfilename(title="Select old file", filetypes=FILE_TYPES)
         if path:
             self.old_var.set(path)
 
     def browse_new(self):
-        path = filedialog.askopenfilename(title="Select new DXF", filetypes=[("DXF files", "*.dxf"), ("All files", "*.*")])
+        path = filedialog.askopenfilename(title="Select new file", filetypes=FILE_TYPES)
         if path:
             self.new_var.set(path)
 
@@ -188,16 +198,23 @@ class DxfDiffApp:
 
         self.compare_btn.config(state=tk.DISABLED)
         self.status_var.set("Comparing...")
+        self.progress.grid()
+        self.progress.start(12)
         thread = threading.Thread(
             target=self._compare_worker, args=(old_path, new_path, self.precision_var.get()), daemon=True
         )
         thread.start()
 
+    def _report_progress(self, message: str):
+        self.root.after(0, self.status_var.set, message)
+
     def _compare_worker(self, old_path, new_path, precision):
         try:
-            old_doc = ezdxf.readfile(old_path)
-            new_doc = ezdxf.readfile(new_path)
+            old_doc = load_document(old_path, on_progress=self._report_progress)
+            new_doc = load_document(new_path, on_progress=self._report_progress)
+            self._report_progress("Comparing entities...")
             result = diff_documents(old_doc, new_doc, precision=precision)
+            self._report_progress("Building diff drawing...")
             target_doc = build_diff_document(result, old_doc, new_doc, include_unchanged=True)
         except Exception as exc:  # noqa: BLE001 - surface any failure to the user
             self.root.after(0, self._compare_failed, exc)
@@ -206,6 +223,8 @@ class DxfDiffApp:
 
     def _compare_failed(self, exc: Exception):
         self.compare_btn.config(state=tk.NORMAL)
+        self.progress.stop()
+        self.progress.grid_remove()
         self.status_var.set("Failed.")
         messagebox.showerror("dxfdiff", f"Comparison failed:\n{exc}")
 
@@ -214,6 +233,8 @@ class DxfDiffApp:
         self.diff_result = result
         self.target_doc = target_doc
         self.compare_btn.config(state=tk.NORMAL)
+        self.progress.stop()
+        self.progress.grid_remove()
         self._update_summary()
         self._update_details()
         self.refresh_render()
@@ -267,11 +288,18 @@ class DxfDiffApp:
         if self.target_doc is None:
             messagebox.showinfo("dxfdiff", "Run a comparison first.")
             return
-        path = filedialog.asksaveasfilename(defaultextension=".dxf", filetypes=[("DXF files", "*.dxf")])
+        path = filedialog.asksaveasfilename(
+            defaultextension=".dxf",
+            filetypes=[("DXF files", "*.dxf"), ("DWG files", "*.dwg")],
+        )
         if not path:
             return
-        self.target_doc.saveas(path)
-        self.status_var.set(f"Diff DXF saved to {path}")
+        try:
+            save_document(self.target_doc, path)
+        except Exception as exc:  # noqa: BLE001
+            messagebox.showerror("dxfdiff", f"Export failed:\n{exc}")
+            return
+        self.status_var.set(f"Diff file saved to {path}")
 
     def export_image(self):
         if self.target_doc is None:

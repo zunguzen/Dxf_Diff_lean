@@ -19,6 +19,7 @@ import ezdxf
 
 from . import __version__
 from .core import diff_documents
+from .io_utils import UnsupportedFileFormat, load_document, save_document
 from .render import build_diff_document, render_to_file
 from .report import format_text_report, to_dict
 
@@ -39,9 +40,15 @@ def build_parser() -> argparse.ArgumentParser:
     sub = parser.add_subparsers(dest="command")
 
     compare = sub.add_parser("compare", help="Compare two DXF files")
-    compare.add_argument("old", type=Path, help="Path to the original/old .dxf file")
-    compare.add_argument("new", type=Path, help="Path to the modified/new .dxf file")
-    compare.add_argument("-o", "--output", type=Path, help="Write the diff result as a .dxf file")
+    compare.add_argument("old", type=Path, help="Path to the original/old .dxf or .dwg file")
+    compare.add_argument("new", type=Path, help="Path to the modified/new .dxf or .dwg file")
+    compare.add_argument(
+        "-o",
+        "--output",
+        type=Path,
+        help="Write the diff result as a .dxf or .dwg file "
+        "(.dwg requires the ODA File Converter)",
+    )
     compare.add_argument("--png", type=Path, help="Render the diff result to a PNG image")
     compare.add_argument("--svg", type=Path, help="Render the diff result to an SVG image")
     compare.add_argument(
@@ -90,8 +97,8 @@ def build_parser() -> argparse.ArgumentParser:
     )
 
     gui = sub.add_parser("gui", help="Launch the graphical interface")
-    gui.add_argument("old", nargs="?", type=Path, help="Optional old .dxf file to preload")
-    gui.add_argument("new", nargs="?", type=Path, help="Optional new .dxf file to preload")
+    gui.add_argument("old", nargs="?", type=Path, help="Optional old .dxf/.dwg file to preload")
+    gui.add_argument("new", nargs="?", type=Path, help="Optional new .dxf/.dwg file to preload")
 
     return parser
 
@@ -104,11 +111,18 @@ def run_compare(args) -> int:
         print(f"error: new file not found: {args.new}", file=sys.stderr)
         return 2
 
+    def _progress(message):
+        if not args.quiet:
+            print(message)
+
     try:
-        old_doc = ezdxf.readfile(str(args.old))
-        new_doc = ezdxf.readfile(str(args.new))
-    except (IOError, ezdxf.DXFStructureError) as e:
-        print(f"error: failed to read DXF file(s): {e}", file=sys.stderr)
+        old_doc = load_document(args.old, on_progress=_progress)
+        new_doc = load_document(args.new, on_progress=_progress)
+    except UnsupportedFileFormat as e:
+        print(f"error: {e}", file=sys.stderr)
+        return 2
+    except (IOError, RuntimeError, ezdxf.DXFStructureError) as e:
+        print(f"error: failed to read {args.old.name}/{args.new.name}: {e}", file=sys.stderr)
         return 2
 
     layers = _split_csv(args.layers)
@@ -132,10 +146,13 @@ def run_compare(args) -> int:
             result, old_doc, new_doc, include_unchanged=not args.no_unchanged
         )
         if args.output:
-            args.output.parent.mkdir(parents=True, exist_ok=True)
-            target_doc.saveas(str(args.output))
+            try:
+                save_document(target_doc, args.output, on_progress=_progress)
+            except (UnsupportedFileFormat, RuntimeError) as e:
+                print(f"error: {e}", file=sys.stderr)
+                return 2
             if not args.quiet:
-                print(f"\nDiff DXF written to {args.output}")
+                print(f"\nDiff file written to {args.output}")
 
         if args.png or args.svg:
             from .render import status_layer_filter

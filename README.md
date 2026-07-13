@@ -1,7 +1,7 @@
 # dxfdiff
 
-Graphical diff tool for `.dxf` drawings. Compares two DXF files and
-highlights what changed, the same way a text/word diff highlights
+Graphical diff tool for `.dxf` (and `.dwg`) drawings. Compares two files
+and highlights what changed, the same way a text/word diff highlights
 changed lines — except here the "lines" are geometric entities (lines,
 circles, arcs, polylines, text, block references, ...).
 
@@ -54,6 +54,22 @@ Requires Python 3.9+. The GUI needs Tk bindings for your Python
 default on Windows/macOS python.org installers). The CLI works without
 Tk.
 
+### DWG support (optional)
+
+`.dwg` files are supported transparently, both as input and as `-o/--output`,
+by shelling out to the free **ODA File Converter** (via `ezdxf`'s `odafc`
+addon) to convert to/from DXF on the fly. `.dxf` files work out of the box
+with no extra install; `.dwg` files require:
+
+1. Installing the ODA File Converter from the Open Design Alliance:
+   https://www.opendesign.com/guestfiles/oda_file_converter
+   (see also the [ezdxf odafc docs](https://ezdxf.readthedocs.io/en/stable/addons/odafc.html))
+2. Making sure it's on your `PATH`, or installed in its default location
+   (dxfdiff/ezdxf auto-detects common install paths on Windows/Linux/macOS).
+
+If it's missing, dxfdiff reports a clear error with the download link
+instead of crashing - everything else works fine with `.dxf`-only inputs.
+
 ## Command line usage
 
 ```bash
@@ -62,6 +78,9 @@ dxfdiff old.dxf new.dxf
 
 # full form with outputs
 dxfdiff compare old.dxf new.dxf -o diff.dxf --png diff.png --json report.json
+
+# .dwg works too (requires the ODA File Converter, see above), and can be mixed with .dxf
+dxfdiff compare old.dwg new.dwg -o diff.dwg
 
 # only compare specific layers, coarser tolerance, fail CI on any diff
 dxfdiff compare old.dxf new.dxf --layers WALLS,DOORS --precision 2 --fail-on-diff -q
@@ -72,7 +91,7 @@ dxfdiff compare old.dxf new.dxf --png diff.png --hide unchanged,modified_old
 
 Key options (`dxfdiff compare -h` for the full list):
 
-- `-o/--output FILE.dxf` - write the color-coded diff as DXF
+- `-o/--output FILE.dxf|FILE.dwg` - write the color-coded diff as DXF or DWG
 - `--png FILE.png` / `--svg FILE.svg` - render an image
 - `--precision N` - decimal places used to compare coordinates (default 4)
 - `--max-move-distance D` - cap how far an entity can move and still count as "modified" instead of separate removed+added (default: auto, 10% of the drawing's bounding-box diagonal)
@@ -92,26 +111,30 @@ dxfdiff gui old.dxf new.dxf
 dxfdiff
 ```
 
-The GUI lets you browse for the two files, adjust precision, run the
-comparison on a background thread, pan/zoom the rendered diff, toggle
-visibility per diff category, browse the list of individual changes,
-and export the result as DXF or an image.
+The GUI lets you browse for the two files (`.dxf` or `.dwg`), adjust
+precision, run the comparison on a background thread with a progress
+bar and staged status text (reading files, converting DWG, comparing,
+rendering), pan/zoom the rendered diff, toggle visibility per diff
+category, browse the list of individual changes, and export the result
+as DXF, DWG or an image. The UI stays responsive throughout since the
+file loading/conversion, diffing and DXF rendering all happen off the
+main thread.
 
 ## Library usage
 
 ```python
-import ezdxf
 from dxfdiff.core import diff_documents
+from dxfdiff.io_utils import load_document, save_document
 from dxfdiff.render import build_diff_document, render_to_file
 
-old_doc = ezdxf.readfile("old.dxf")
-new_doc = ezdxf.readfile("new.dxf")
+old_doc = load_document("old.dxf")  # also accepts .dwg
+new_doc = load_document("new.dwg")
 
 result = diff_documents(old_doc, new_doc, precision=4)
 print(result.counts())  # {'unchanged': ..., 'removed': ..., 'added': ..., 'modified': ...}
 
 diff_doc = build_diff_document(result, old_doc, new_doc)
-diff_doc.saveas("diff.dxf")
+save_document(diff_doc, "diff.dxf")  # or "diff.dwg"
 render_to_file(diff_doc, "diff.png")
 ```
 
@@ -125,6 +148,9 @@ render_to_file(diff_doc, "diff.png")
 - Complex entities without a dedicated geometric extractor (e.g.
   `HATCH`, `DIMENSION`) fall back to a bounding-box signature, which is
   coarser than a full geometric comparison.
+- `.dwg` files are converted to/from DXF via the external ODA File
+  Converter process, which adds a small delay per file and must be
+  installed separately (see "DWG support" above).
 
 ## Tests
 
