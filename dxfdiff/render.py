@@ -34,8 +34,28 @@ LEGEND = [
 
 def _ensure_layers(doc: Drawing) -> None:
     for style in STATUS_STYLE.values():
-        if style["layer"] not in doc.layers:
+        if style["layer"] in doc.layers:
+            # Force the expected color/linetype even if the layer already
+            # existed (relevant in overlay mode, where `doc` starts as a
+            # clone of the new file and could coincidentally already have
+            # a same-named layer).
+            layer = doc.layers.get(style["layer"])
+            layer.color = style["color"]
+            layer.dxf.linetype = style["linetype"]
+        else:
             doc.layers.add(name=style["layer"], color=style["color"], linetype=style["linetype"])
+
+
+def _clone_document(doc: Drawing) -> Drawing:
+    """Full-fidelity, independent copy of a document - every layer,
+    block, style and entity - via an in-memory DXF round-trip, so the
+    original document is never mutated."""
+    import io
+
+    buffer = io.StringIO()
+    doc.write(buffer)
+    buffer.seek(0)
+    return ezdxf.read(buffer)
 
 
 def _import_and_style(importer: Importer, entity, target_layout, status: str):
@@ -60,19 +80,40 @@ def build_diff_document(
     new_doc: Drawing,
     include_unchanged: bool = True,
     dxfversion: Optional[str] = None,
+    overlay: bool = False,
 ) -> Drawing:
-    """Copy every classified entity into a fresh document, recolored
-    and re-layered by its diff status so it can be opened in any DXF
-    viewer or rendered to an image."""
-    version = dxfversion or new_doc.dxfversion
-    target = ezdxf.new(version, setup=True)
+    """Build the diff DXF document.
+
+    Default (overlay=False): a fresh, minimal document containing only
+    the classified entities, recolored and re-layered by diff status.
+
+    overlay=True: start from a full, independent copy of `new_doc` -
+    every layer, block, style and entity it has is preserved as-is -
+    and only *add* to it: removed/modified_old entities (which don't
+    exist in the new file at all) are imported from `old_doc` onto
+    their DIFF_* layers, and added/modified_new entities get an
+    additional highlighted copy on their DIFF_* layer alongside the
+    original already sitting on its native layer. Unchanged entities
+    need no extra copy - they're already present natively. The result:
+    turning off the DIFF_* layers in a CAD viewer shows exactly the new
+    file, unchanged; turning them on overlays the diff on top of it.
+    `include_unchanged` and `dxfversion` are ignored in this mode (the
+    new file's own version/content already includes everything
+    unchanged).
+    """
+    if overlay:
+        target = _clone_document(new_doc)
+    else:
+        version = dxfversion or new_doc.dxfversion
+        target = ezdxf.new(version, setup=True)
+
     _ensure_layers(target)
     msp = target.modelspace()
 
     importer_old = Importer(old_doc, target)
     importer_new = Importer(new_doc, target)
 
-    if include_unchanged:
+    if include_unchanged and not overlay:
         for _old_e, new_e in diff_result.unchanged:
             _import_and_style(importer_new, new_e, msp, "unchanged")
 

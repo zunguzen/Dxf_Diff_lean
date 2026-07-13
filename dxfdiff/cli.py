@@ -60,6 +60,16 @@ def build_parser() -> argparse.ArgumentParser:
     compare.add_argument("--png", type=Path, help="Render the diff result to a PNG image")
     compare.add_argument("--svg", type=Path, help="Render the diff result to an SVG image")
     compare.add_argument(
+        "--overlay",
+        action="store_true",
+        help="Write -o/--output as the full new file (every layer, block, style "
+        "and entity preserved as-is) with the diff overlaid as extra DIFF_* "
+        "layers, instead of a fresh document containing only the diffed "
+        "entities. Turning off the DIFF_* layers in a CAD viewer then shows "
+        "exactly the unmodified new file. --no-unchanged is ignored in this "
+        "mode (unchanged entities are already native, no separate copy).",
+    )
+    compare.add_argument(
         "--precision",
         type=int,
         default=4,
@@ -163,7 +173,11 @@ def run_compare(args) -> int:
 
     if args.output or args.png or args.svg:
         target_doc = build_diff_document(
-            result, old_doc, new_doc, include_unchanged=not args.no_unchanged
+            result,
+            old_doc,
+            new_doc,
+            include_unchanged=not args.no_unchanged,
+            overlay=args.overlay,
         )
         if args.output:
             try:

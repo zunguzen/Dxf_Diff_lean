@@ -50,6 +50,31 @@ version will visually cover the old (orange) one. Toggle the
 `DIFF_MODIFIED_OLD` layer off in your CAD viewer, or use the GUI's
 visibility checkboxes / the `--hide` CLI flag, to see the old value.
 
+### Export modes
+
+There are two ways to write the diff result out as a DXF/DWG file:
+
+- **Default (minimal):** a fresh, empty document containing only the
+  classified entities on their `DIFF_*` layers - nothing else from
+  either file (no other layers, blocks, text styles, ...) carries over.
+  Small and simple, good for a quick "what changed" file.
+- **`--overlay` (CLI) / "Preserve new file structure (overlay diff)"
+  (GUI):** the output *is* the new file - every layer, block, style and
+  entity it has is preserved exactly as-is - with the diff overlaid on
+  top as extra `DIFF_*` layers. Unchanged entities need no extra copy
+  (they're already there); added/modified-new entities get an
+  additional highlighted duplicate on their `DIFF_*` layer right next
+  to their normal, unhighlighted original; removed/modified-old
+  entities (which don't exist in the new file) are added from the old
+  file. **Turn the `DIFF_*` layers off in your CAD viewer and you're
+  looking at exactly the unmodified new file** - turn them on to see
+  the diff overlaid on it. This is the more useful export for actually
+  continuing to work in the new drawing while keeping the diff as a
+  reference overlay, at the cost of some duplicated geometry on the
+  changed layers. `--no-unchanged`/`include_unchanged` has no effect in
+  this mode (there's nothing to omit - unchanged entities are already
+  native, not a separate copy).
+
 ## Install
 
 ```bash
@@ -112,6 +137,8 @@ dxfdiff compare old.dxf new.dxf --png diff.png --hide unchanged,modified_old
 Key options (`dxfdiff compare -h` for the full list):
 
 - `-o/--output FILE.dxf|FILE.dwg` - write the color-coded diff as DXF or DWG
+- `--overlay` - write the full new file with the diff overlaid as extra layers, instead
+  of a minimal diff-only document - see "Export modes" above
 - `--png FILE.png` / `--svg FILE.svg` - render an image
 - `--precision N` - decimal places used to compare coordinates (default 4)
 - `--max-move-distance D` - cap how far an entity can move and still count as "modified" instead of separate removed+added (default: auto, 10% of the drawing's bounding-box diagonal)
@@ -135,7 +162,9 @@ dxfdiff
 ```
 
 The GUI lets you browse for the two files (`.dxf` or `.dwg`), adjust
-precision, optionally include paperspace layouts and/or explode blocks,
+precision, optionally include paperspace layouts / explode blocks /
+preserve the new file's full structure (overlay mode - see "Export
+modes" above; also applies to the live preview, not just export),
 run the comparison on a background thread with a progress bar and
 staged status text (reading files, converting DWG, comparing,
 rendering), pan/zoom the rendered diff, toggle visibility per diff

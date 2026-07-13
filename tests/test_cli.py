@@ -3,6 +3,7 @@ import json
 import ezdxf
 
 from dxfdiff.cli import main
+from dxfdiff.render import status_layer_filter
 
 
 def _write_fixtures(tmp_path):
@@ -114,3 +115,28 @@ def test_cli_explode_blocks_reveals_change_hidden_in_block(tmp_path):
         "added": 0,
         "modified": 1,
     }
+
+
+def test_cli_overlay_preserves_new_file_structure(tmp_path):
+    old_path, new_path = _write_fixtures(tmp_path)
+
+    default_out = tmp_path / "default.dxf"
+    main(["compare", str(old_path), str(new_path), "-o", str(default_out), "-q"])
+    default_doc = ezdxf.readfile(str(default_out))
+    default_entity_count = len(default_doc.modelspace())
+
+    overlay_out = tmp_path / "overlay.dxf"
+    exit_code = main(
+        ["compare", str(old_path), str(new_path), "-o", str(overlay_out), "--overlay", "-q"]
+    )
+
+    assert exit_code == 0
+    overlay_doc = ezdxf.readfile(str(overlay_out))
+    # overlay mode has every native new-file entity (3) plus highlighted
+    # duplicates for added/modified_new (2), versus the minimal default
+    # output which only ever contains one copy of each classified entity
+    assert len(overlay_doc.modelspace()) > default_entity_count
+
+    f = status_layer_filter({"removed", "added", "modified_old", "modified_new", "unchanged"})
+    visible_types = sorted(e.dxftype() for e in overlay_doc.modelspace() if f(e))
+    assert visible_types == ["CIRCLE", "LINE", "LINE"]  # exactly new.dxf's own 3 entities

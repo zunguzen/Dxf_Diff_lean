@@ -53,6 +53,7 @@ class DxfDiffApp:
         self.precision_var = tk.IntVar(value=4)
         self.include_paperspace_var = tk.BooleanVar(value=False)
         self.explode_blocks_var = tk.BooleanVar(value=False)
+        self.overlay_var = tk.BooleanVar(value=False)
         self.status_var = tk.StringVar(value=self.t("status_initial"))
 
         self.visibility = {status: tk.BooleanVar(value=True) for status in STATUS_STYLE}
@@ -100,6 +101,7 @@ class DxfDiffApp:
         self.compare_btn.config(text=self.t("btn_compare"))
         self.paperspace_cb.config(text=self.t("label_include_paperspace"))
         self.explode_blocks_cb.config(text=self.t("label_explode_blocks"))
+        self.overlay_cb.config(text=self.t("label_overlay"))
         self.legend_frame.config(text=self.t("legend_title"))
         for status, cb in self.legend_checkbuttons.items():
             cb.config(text=self.t(f"status_{status}"))
@@ -189,8 +191,13 @@ class DxfDiffApp:
         )
         self.explode_blocks_cb.grid(row=2, column=0, columnspan=3, sticky="w", pady=(4, 0))
 
+        self.overlay_cb = ttk.Checkbutton(
+            top, text=self.t("label_overlay"), variable=self.overlay_var
+        )
+        self.overlay_cb.grid(row=3, column=0, columnspan=5, sticky="w", pady=(4, 0))
+
         self.progress = ttk.Progressbar(top, mode="indeterminate")
-        self.progress.grid(row=3, column=0, columnspan=5, sticky="we", pady=(6, 0))
+        self.progress.grid(row=4, column=0, columnspan=5, sticky="we", pady=(6, 0))
         self.progress.grid_remove()  # hidden until a comparison is running
 
         top.columnconfigure(1, weight=1)
@@ -301,6 +308,7 @@ class DxfDiffApp:
                 self.precision_var.get(),
                 self.include_paperspace_var.get(),
                 self.explode_blocks_var.get(),
+                self.overlay_var.get(),
             ),
             daemon=True,
         )
@@ -330,7 +338,9 @@ class DxfDiffApp:
         text = self.t(f"progress_{stage_key}", **kwargs)
         self.root.after(0, self.status_var.set, text)
 
-    def _compare_worker(self, old_path, new_path, precision, include_paperspace, explode_blocks):
+    def _compare_worker(
+        self, old_path, new_path, precision, include_paperspace, explode_blocks, overlay
+    ):
         try:
             old_doc = load_document(old_path, on_progress=self._report_progress)
             new_doc = load_document(new_path, on_progress=self._report_progress)
@@ -343,7 +353,9 @@ class DxfDiffApp:
                 explode_blocks=explode_blocks,
             )
             self._report_progress("building")
-            target_doc = build_diff_document(result, old_doc, new_doc, include_unchanged=True)
+            target_doc = build_diff_document(
+                result, old_doc, new_doc, include_unchanged=True, overlay=overlay
+            )
         except Exception as exc:  # noqa: BLE001 - surface any failure to the user
             self.root.after(0, self._compare_failed, exc)
             return

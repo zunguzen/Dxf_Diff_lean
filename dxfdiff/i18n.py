@@ -97,6 +97,10 @@ TRANSLATIONS: dict[str, dict[str, str]] = {
         "ru": "Разбирать блоки (INSERT)",
         "en": "Explode blocks",
     },
+    "label_overlay": {
+        "ru": "Сохранять структуру нового файла (наложение)",
+        "en": "Preserve new file structure (overlay diff)",
+    },
     "progress_read_dxf": {"ru": "Чтение {name}...", "en": "Reading {name}..."},
     "progress_read_dwg": {
         "ru": "Конвертация {name} через ODA File Converter...",

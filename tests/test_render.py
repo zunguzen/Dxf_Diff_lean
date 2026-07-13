@@ -89,3 +89,108 @@ def test_status_layer_filter_hides_selected_categories():
     assert all(e.dxf.layer != "DIFF_UNCHANGED" for e in visible)
 
     assert status_layer_filter([]) is None
+
+
+def _overlay_fixtures():
+    old = ezdxf.new("R2010", setup=True)
+    old.layers.add("WALLS", color=7)
+    old_msp = old.modelspace()
+    old_msp.add_line((0, 0), (10, 0), dxfattribs={"layer": "WALLS"})  # unchanged
+    old_msp.add_circle((5, 0), 1, dxfattribs={"layer": "WALLS"})  # removed
+
+    new = ezdxf.new("R2010", setup=True)
+    new.layers.add("WALLS", color=7)
+    new.layers.add("FURNITURE", color=2)
+    new_msp = new.modelspace()
+    new_msp.add_line((0, 0), (10, 0), dxfattribs={"layer": "WALLS"})  # unchanged
+    new_msp.add_lwpolyline([(20, 20), (25, 20), (25, 25)], dxfattribs={"layer": "FURNITURE"})  # added
+    # untouched by the diff at all - proves the whole new file is preserved
+    new_msp.add_circle((50, 50), 3, dxfattribs={"layer": "FURNITURE"})
+    return old, new
+
+
+def test_overlay_preserves_new_documents_full_structure():
+    old, new = _overlay_fixtures()
+    result = diff_documents(old, new)
+
+    target = build_diff_document(result, old, new, overlay=True)
+
+    # every layer new.dxf had is preserved, plus the DIFF_* overlay layers
+    layers = {layer.dxf.name for layer in target.layers}
+    assert {"WALLS", "FURNITURE"} <= layers
+    assert {"DIFF_REMOVED", "DIFF_ADDED"} <= layers
+
+    # the entity unrelated to the diff is still there, on its native layer
+    circles = [e for e in target.modelspace() if e.dxftype() == "CIRCLE" and e.dxf.layer == "FURNITURE"]
+    assert len(circles) == 1
+    assert circles[0].dxf.center.x == 50
+
+
+def test_overlay_does_not_duplicate_unchanged_entities():
+    old, new = _overlay_fixtures()
+    result = diff_documents(old, new)
+
+    target = build_diff_document(result, old, new, overlay=True)
+
+    lines = [e for e in target.modelspace() if e.dxftype() == "LINE"]
+    assert len(lines) == 1  # native copy only, no DIFF_UNCHANGED duplicate
+    assert lines[0].dxf.layer == "WALLS"
+    assert not any(e.dxf.layer == "DIFF_UNCHANGED" for e in target.modelspace())
+
+
+def test_overlay_duplicates_added_entities_and_imports_removed():
+    old, new = _overlay_fixtures()
+    result = diff_documents(old, new)
+
+    target = build_diff_document(result, old, new, overlay=True)
+
+    # "added" exists twice: once native (FURNITURE), once highlighted (DIFF_ADDED)
+    polylines = [e for e in target.modelspace() if e.dxftype() == "LWPOLYLINE"]
+    assert {e.dxf.layer for e in polylines} == {"FURNITURE", "DIFF_ADDED"}
+
+    # "removed" only exists on the DIFF_REMOVED overlay layer (it's not part of new.dxf)
+    circles_walls = [e for e in target.modelspace() if e.dxftype() == "CIRCLE" and e.dxf.layer == "WALLS"]
+    circles_removed = [e for e in target.modelspace() if e.dxftype() == "CIRCLE" and e.dxf.layer == "DIFF_REMOVED"]
+    assert circles_walls == []
+    assert len(circles_removed) == 1
+
+
+def test_overlay_hiding_diff_layers_reproduces_plain_new_file():
+    old, new = _overlay_fixtures()
+    result = diff_documents(old, new)
+    target = build_diff_document(result, old, new, overlay=True)
+
+    f = status_layer_filter({"removed", "added", "modified_old", "modified_new", "unchanged"})
+    visible = [e for e in target.modelspace() if f(e)]
+
+    assert {(e.dxftype(), e.dxf.layer) for e in visible} == {
+        ("LINE", "WALLS"),
+        ("LWPOLYLINE", "FURNITURE"),
+        ("CIRCLE", "FURNITURE"),
+    }
+
+
+def test_overlay_does_not_mutate_source_documents():
+    old, new = _overlay_fixtures()
+    old_entity_count = len(old.modelspace())
+    new_entity_count = len(new.modelspace())
+    new_layer_names = {layer.dxf.name for layer in new.layers}
+
+    result = diff_documents(old, new)
+    build_diff_document(result, old, new, overlay=True)
+
+    assert len(old.modelspace()) == old_entity_count
+    assert len(new.modelspace()) == new_entity_count
+    assert {layer.dxf.name for layer in new.layers} == new_layer_names  # no DIFF_* leaked in
+
+
+def test_overlay_output_is_a_valid_reloadable_dxf(tmp_path):
+    old, new = _overlay_fixtures()
+    result = diff_documents(old, new)
+    target = build_diff_document(result, old, new, overlay=True)
+
+    out = tmp_path / "overlay.dxf"
+    target.saveas(out)
+
+    reloaded = ezdxf.readfile(str(out))
+    assert len(reloaded.modelspace()) == len(target.modelspace())
