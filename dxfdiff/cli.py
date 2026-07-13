@@ -188,6 +188,8 @@ def run_compare(args) -> int:
             include_unchanged=not args.no_unchanged,
             overlay=args.overlay,
         )
+        for audit_msg in getattr(target_doc, "dxfdiff_audit_errors", []):
+            print(f"warning: unresolved DXF structure issue: {audit_msg}", file=sys.stderr)
         if args.output:
             try:
                 save_document(

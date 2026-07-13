@@ -161,10 +161,28 @@ def _import_and_style(importer: Importer, entity, target_layout, status: str):
 def _duplicate_within(target: Drawing, entity, target_layout, status: str):
     """Copy an entity that already lives in `target` onto its DIFF_*
     highlight layer, entirely within the same document (no Importer
-    involved) - see _add_new_doc_entity for why this matters."""
+    involved) - see _add_new_doc_entity for why this matters.
+
+    Uses ezdxf.entities.factory.bind() rather than a bare
+    target.entitydb.add() to register the copy: bind() is what invokes
+    an entity's post_bind_hook(), which some entity types rely on to
+    finish construction after being attached to a document - most
+    notably DIMENSION, whose .copy() deliberately clears its rendered
+    geometry block reference (two dimensions must not share one cached
+    render) and expects post_bind_hook() to build a fresh one. Calling
+    entitydb.add() directly - as this used to do - assigns the new
+    entity a handle before target_layout.add_entity() runs, which
+    makes add_entity() skip its own bind() call (it only binds
+    entities that don't already have a handle), silently skipping
+    post_bind_hook() too and leaving e.g. a DIMENSION with no geometry
+    at all - invisible, and exactly the kind of malformed entity a
+    strict reader like AutoCAD flags for an automatic repair pass.
+    """
+    from ezdxf.entities import factory
+
     style = STATUS_STYLE[status]
     new_entity = entity.copy()
-    target.entitydb.add(new_entity)
+    factory.bind(new_entity, target)
     target_layout.add_entity(new_entity)
     new_entity.dxf.layer = style["layer"]
     new_entity.dxf.color = style["color"]
@@ -259,7 +277,21 @@ def build_diff_document(
     if not overlay:
         _sync_standard_style_from_new(target, new_doc)
     _fit_view_to_content(target)
+    # Final safety net: repair anything ezdxf's own structural audit can
+    # fix (handle/owner inconsistencies, missing table entries, ...) and
+    # remember anything it couldn't, so a caller can warn the user - a
+    # stricter reader (e.g. AutoCAD) flagging the file for an automatic
+    # repair pass on open is a strong signal something here needs it.
+    target.dxfdiff_audit_errors = audit_and_repair(target)
     return target
+
+
+def audit_and_repair(doc: Drawing) -> list:
+    """Run ezdxf's structural audit on `doc`, fixing anything it can
+    fix in place, and return human-readable descriptions of any
+    remaining (unfixable) problems."""
+    auditor = doc.audit()
+    return [err.message for err in auditor.errors]
 
 
 def status_layer_filter(hidden_statuses):

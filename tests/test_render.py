@@ -427,3 +427,74 @@ def test_overlay_with_blocks_has_no_dangling_insert_references():
 
     auditor = target.audit()
     assert len(auditor.errors) == 0
+
+
+def test_overlay_added_dimension_gets_its_own_geometry_block():
+    # DIMENSION entities render their arrows/text into an auto-generated
+    # "geometry" anonymous block; .copy() deliberately clears that
+    # reference (two dimensions can't share one cached render) and
+    # relies on post_bind_hook() - triggered by properly binding the
+    # copy to the document - to build a fresh one. A duplicate that
+    # skips this ends up with no geometry at all: structurally invalid
+    # and invisible.
+    old = ezdxf.new("R2010", setup=True)
+    old.modelspace().add_line((0, 0), (10, 0))
+
+    new = ezdxf.new("R2010", setup=True)
+    new.modelspace().add_line((0, 0), (10, 0))
+    dim = new.modelspace().add_linear_dim(base=(0, -5), p1=(0, 0), p2=(10, 0), dimstyle="Standard")
+    dim.render()
+
+    result = diff_documents(old, new)
+    assert result.counts()["added"] == 1
+
+    target = build_diff_document(result, old, new, overlay=True)
+
+    dimensions = [e for e in target.modelspace() if e.dxftype() == "DIMENSION"]
+    assert len(dimensions) == 2
+    for d in dimensions:
+        assert d.dxf.hasattr("geometry")
+        block = target.blocks.get(d.dxf.geometry)
+        assert len(block) > 0  # the geometry block actually has rendered content
+
+    # the added copy must get its own, distinct geometry block - not
+    # share the native one
+    native = next(d for d in dimensions if d.dxf.layer != "DIFF_ADDED")
+    added = next(d for d in dimensions if d.dxf.layer == "DIFF_ADDED")
+    assert native.dxf.geometry != added.dxf.geometry
+
+    auditor = target.audit()
+    assert len(auditor.errors) == 0
+
+
+def test_overlay_added_dimension_geometry_survives_save_reload(tmp_path):
+    old = ezdxf.new("R2010", setup=True)
+    old.modelspace().add_line((0, 0), (10, 0))
+
+    new = ezdxf.new("R2010", setup=True)
+    new.modelspace().add_line((0, 0), (10, 0))
+    dim = new.modelspace().add_linear_dim(base=(0, -5), p1=(0, 0), p2=(10, 0), dimstyle="Standard")
+    dim.render()
+
+    result = diff_documents(old, new)
+    target = build_diff_document(result, old, new, overlay=True)
+
+    out = tmp_path / "dim.dxf"
+    target.saveas(out)
+
+    reloaded = ezdxf.readfile(str(out))
+    dimensions = [e for e in reloaded.modelspace() if e.dxftype() == "DIMENSION"]
+    assert len(dimensions) == 2
+    for d in dimensions:
+        assert d.dxf.hasattr("geometry")
+        assert len(reloaded.blocks.get(d.dxf.geometry)) > 0
+
+
+def test_build_diff_document_exposes_audit_errors_attribute():
+    old, new = _fixtures()
+    result = diff_documents(old, new)
+
+    for overlay in (False, True):
+        target = build_diff_document(result, old, new, overlay=overlay)
+        assert hasattr(target, "dxfdiff_audit_errors")
+        assert target.dxfdiff_audit_errors == []  # clean synthetic fixtures, nothing to report

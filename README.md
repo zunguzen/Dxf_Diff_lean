@@ -88,8 +88,16 @@ since it inherits whatever view/active-tab the new file was last saved
 with. In `--overlay` mode, added/modified-new entities that are block
 references (`INSERT`) reuse the new file's own block definition instead
 of re-importing it as a spurious duplicate (e.g. `CHAIR` becoming
-`CHAIR`+`CHAIR0`) - the kind of redundant structure that can make a
-strict viewer flag the file for an automatic repair pass on open.
+`CHAIR`+`CHAIR0`), and entities like `DIMENSION` that need extra
+document-binding steps (e.g. regenerating their rendered geometry
+block) get them correctly instead of coming out with missing/invalid
+geometry - both are the kind of structural problem that makes a strict
+viewer flag the file for an automatic repair pass on open. As a last
+line of defense, every export also runs ezdxf's own structural audit,
+fixing anything it can fix automatically; if something remains that it
+can't fix, dxfdiff prints a warning (or shows a GUI popup) naming it
+rather than silently shipping a file a stricter CAD application would
+need to repair itself.
 
 ### File version
 

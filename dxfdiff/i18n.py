@@ -119,6 +119,14 @@ TRANSLATIONS: dict[str, dict[str, str]] = {
     },
     "btn_ok": {"ru": "ОК", "en": "OK"},
     "btn_cancel": {"ru": "Отмена", "en": "Cancel"},
+    "warn_dxf_structure": {
+        "ru": "Обнаружены проблемы структуры DXF, которые не удалось исправить "
+        "автоматически (могут вызвать предупреждение или восстановление при "
+        "открытии в CAD-программе):\n\n{errors}",
+        "en": "Found DXF structure issues that couldn't be fixed automatically "
+        "(may cause a repair/recovery prompt when opening in CAD software):"
+        "\n\n{errors}",
+    },
     "progress_read_dxf": {"ru": "Чтение {name}...", "en": "Reading {name}..."},
     "progress_read_dwg": {
         "ru": "Конвертация {name} через ODA File Converter...",

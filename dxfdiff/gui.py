@@ -394,6 +394,14 @@ class DxfDiffApp:
             kind, kwargs = warning
             messagebox.showwarning("dxfdiff", self.t(f"warn_{kind}", **kwargs))
 
+        audit_errors = getattr(target_doc, "dxfdiff_audit_errors", [])
+        if audit_errors:
+            shown = audit_errors[:10]
+            errors_text = "\n".join(f"- {msg}" for msg in shown)
+            if len(audit_errors) > len(shown):
+                errors_text += f"\n... (+{len(audit_errors) - len(shown)})"
+            messagebox.showwarning("dxfdiff", self.t("warn_dxf_structure", errors=errors_text))
+
     def refresh_render(self):
         if self.target_doc is None:
             return
