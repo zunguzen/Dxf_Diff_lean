@@ -276,3 +276,130 @@ def test_explode_blocks_respects_layer_filter_on_exploded_geometry():
     entities = extract_entities(old, explode_blocks=True, ignore_layers=["SKIP"])
 
     assert [e.dxf.layer for e in entities] == ["KEEP"]
+
+
+# --------------------------------------------------------------------------
+# Optimal (Hungarian) matching
+# --------------------------------------------------------------------------
+
+
+def _lockstep_shift_docs():
+    """Two entities shifted upward together by 0.9 in lockstep - the
+    canonical case where greedy edge-sorted matching commits to the
+    single cheapest edge (B->A', distance 0.1) and gets stuck with the
+    much worse leftover pairing (A->B', distance 1.9), while the
+    globally optimal pairing is A->A' + B->B' (distance 0.9 each,
+    total 1.8 vs greedy's 2.0)."""
+    old, old_msp = _doc()
+    new, new_msp = _doc()
+    old_msp.add_circle((0, 0), 1.0)
+    old_msp.add_circle((0, 1), 1.0)
+    new_msp.add_circle((0, 0.9), 1.0)
+    new_msp.add_circle((0, 1.9), 1.0)
+    return old, new
+
+
+def _pairing_by_y(result):
+    return sorted(
+        (round(o.dxf.center.y, 2), round(n.dxf.center.y, 2)) for o, n in result.modified
+    )
+
+
+def test_optimal_matching_recovers_lockstep_shift():
+    old, new = _lockstep_shift_docs()
+
+    result = diff_documents(old, new, matching="optimal", max_move_distance=100)
+
+    assert _pairing_by_y(result) == [(0.0, 0.9), (1.0, 1.9)]
+
+
+def test_greedy_matching_still_reproduces_original_suboptimal_pairing():
+    old, new = _lockstep_shift_docs()
+
+    result = diff_documents(old, new, matching="greedy", max_move_distance=100)
+
+    assert _pairing_by_y(result) == [(0.0, 1.9), (1.0, 0.9)]
+
+
+def test_optimal_is_the_default_matching_mode():
+    old, new = _lockstep_shift_docs()
+
+    result = diff_documents(old, new, max_move_distance=100)
+
+    assert _pairing_by_y(result) == [(0.0, 0.9), (1.0, 1.9)]
+
+
+def test_optimal_matching_respects_max_move_distance_cutoff():
+    old, old_msp = _doc()
+    new, new_msp = _doc()
+    old_msp.add_circle((0, 0), 5, dxfattribs={"layer": "0"})
+    new_msp.add_circle((1000, 1000), 5, dxfattribs={"layer": "0"})
+
+    result = diff_documents(old, new, matching="optimal", max_move_distance=10)
+
+    assert result.counts() == {"unchanged": 0, "removed": 1, "added": 1, "modified": 0}
+
+
+def test_optimal_matching_unequal_group_sizes():
+    old, old_msp = _doc()
+    new, new_msp = _doc()
+    for x in range(3):
+        old_msp.add_circle((x * 10, 0), 1.0)
+    for x in range(5):
+        new_msp.add_circle((x * 10, 0.1), 1.0)
+
+    result = diff_documents(old, new, matching="optimal", max_move_distance=1)
+
+    counts = result.counts()
+    assert counts["modified"] == 3
+    assert counts["removed"] == 0
+    assert counts["added"] == 2
+
+
+def test_optimal_matching_matches_greedy_on_simple_fixtures():
+    """With no ties/adversarial ordering, optimal and greedy should
+    agree - the algorithms only diverge on genuinely adversarial cases
+    like the lockstep shift above."""
+    old, old_msp = _doc()
+    new, new_msp = _doc()
+    old_msp.add_line((0, 0), (10, 0), dxfattribs={"layer": "WALLS"})
+    new_msp.add_line((0, 1), (10, 1), dxfattribs={"layer": "WALLS"})
+
+    optimal_result = diff_documents(old, new, matching="optimal")
+    greedy_result = diff_documents(old, new, matching="greedy")
+
+    assert optimal_result.counts() == greedy_result.counts() == {
+        "unchanged": 0,
+        "removed": 0,
+        "added": 0,
+        "modified": 1,
+    }
+
+
+def test_oversized_component_falls_back_to_greedy_with_warning():
+    # All old/new circles mutually within max_move_distance of each other,
+    # so the whole group forms a single connected component in the
+    # eligibility graph, larger than optimal_match_limit.
+    old, old_msp = _doc()
+    new, new_msp = _doc()
+    n = 6
+    for x in range(n):
+        old_msp.add_circle((x, 0), 1.0, dxfattribs={"layer": "GRID"})
+        new_msp.add_circle((x, 0.3), 1.0, dxfattribs={"layer": "GRID"})
+
+    result = diff_documents(
+        old, new, matching="optimal", max_move_distance=20, optimal_match_limit=2
+    )
+
+    assert result.counts()["modified"] == n
+    assert result.oversized_groups == [("CIRCLE", "GRID", n)]
+
+
+def test_oversized_component_fallback_not_triggered_below_limit():
+    old, new = _lockstep_shift_docs()
+
+    result = diff_documents(
+        old, new, matching="optimal", max_move_distance=100, optimal_match_limit=500
+    )
+
+    assert result.oversized_groups == []

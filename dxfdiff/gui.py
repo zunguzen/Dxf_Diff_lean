@@ -54,6 +54,7 @@ class DxfDiffApp:
         self.include_paperspace_var = tk.BooleanVar(value=False)
         self.explode_blocks_var = tk.BooleanVar(value=False)
         self.overlay_var = tk.BooleanVar(value=False)
+        self.matching_var = tk.StringVar(value="optimal")
         self.status_var = tk.StringVar(value=self.t("status_initial"))
 
         self.visibility = {status: tk.BooleanVar(value=True) for status in STATUS_STYLE}
@@ -102,6 +103,7 @@ class DxfDiffApp:
         self.paperspace_cb.config(text=self.t("label_include_paperspace"))
         self.explode_blocks_cb.config(text=self.t("label_explode_blocks"))
         self.overlay_cb.config(text=self.t("label_overlay"))
+        self.matching_label.config(text=self.t("label_matching"))
         self.legend_frame.config(text=self.t("legend_title"))
         for status, cb in self.legend_checkbuttons.items():
             cb.config(text=self.t(f"status_{status}"))
@@ -194,7 +196,18 @@ class DxfDiffApp:
         self.overlay_cb = ttk.Checkbutton(
             top, text=self.t("label_overlay"), variable=self.overlay_var
         )
-        self.overlay_cb.grid(row=3, column=0, columnspan=5, sticky="w", pady=(4, 0))
+        self.overlay_cb.grid(row=3, column=0, columnspan=3, sticky="w", pady=(4, 0))
+
+        self.matching_label = ttk.Label(top, text=self.t("label_matching"))
+        self.matching_label.grid(row=3, column=3, sticky="e", padx=(16, 4), pady=(4, 0))
+        self.matching_combo = ttk.Combobox(
+            top,
+            textvariable=self.matching_var,
+            values=["optimal", "greedy"],
+            state="readonly",
+            width=10,
+        )
+        self.matching_combo.grid(row=3, column=4, sticky="w", pady=(4, 0))
 
         self.progress = ttk.Progressbar(top, mode="indeterminate")
         self.progress.grid(row=4, column=0, columnspan=5, sticky="we", pady=(6, 0))
@@ -309,6 +322,7 @@ class DxfDiffApp:
                 self.include_paperspace_var.get(),
                 self.explode_blocks_var.get(),
                 self.overlay_var.get(),
+                self.matching_var.get(),
             ),
             daemon=True,
         )
@@ -339,7 +353,7 @@ class DxfDiffApp:
         self.root.after(0, self.status_var.set, text)
 
     def _compare_worker(
-        self, old_path, new_path, precision, include_paperspace, explode_blocks, overlay
+        self, old_path, new_path, precision, include_paperspace, explode_blocks, overlay, matching
     ):
         try:
             old_doc = load_document(old_path, on_progress=self._report_progress)
@@ -351,6 +365,7 @@ class DxfDiffApp:
                 precision=precision,
                 include_paperspace=include_paperspace,
                 explode_blocks=explode_blocks,
+                matching=matching,
             )
             self._report_progress("building")
             target_doc = build_diff_document(
@@ -393,6 +408,15 @@ class DxfDiffApp:
         if warning is not None:
             kind, kwargs = warning
             messagebox.showwarning("dxfdiff", self.t(f"warn_{kind}", **kwargs))
+
+        if result.oversized_groups:
+            groups_text = "\n".join(
+                self.t("warn_oversized_group_item", dxftype=dxftype, layer=layer, size=size)
+                for dxftype, layer, size in result.oversized_groups
+            )
+            messagebox.showwarning(
+                "dxfdiff", self.t("warn_oversized_group", groups=groups_text)
+            )
 
         audit_errors = getattr(target_doc, "dxfdiff_audit_errors", [])
         if audit_errors:

@@ -18,10 +18,10 @@ from pathlib import Path
 import ezdxf
 
 from . import __version__
-from .core import diff_documents
+from .core import DEFAULT_OPTIMAL_MATCH_LIMIT, diff_documents
 from .io_utils import SUPPORTED_DXF_VERSIONS, UnsupportedFileFormat, load_document, save_document
 from .render import build_diff_document, render_to_file
-from .report import format_text_report, lopsided_warning_text, to_dict
+from .report import format_text_report, lopsided_warning_text, oversized_groups_text, to_dict
 
 
 def _split_csv(value):
@@ -91,6 +91,26 @@ def build_parser() -> argparse.ArgumentParser:
         help="Max centroid distance to still pair an entity as 'modified' "
         "instead of separate 'removed'+'added' (default: auto, "
         "10%% of the drawing's bounding-box diagonal)",
+    )
+    compare.add_argument(
+        "--matching",
+        choices=["greedy", "optimal"],
+        default="optimal",
+        help="How leftover entities of the same type+layer are paired up as "
+        "'modified': 'optimal' (default) finds the globally minimum-cost "
+        "pairing (Hungarian algorithm); 'greedy' reproduces the original "
+        "cheapest-edge-first heuristic, for A/B comparison or a regression "
+        "workaround",
+    )
+    compare.add_argument(
+        "--optimal-match-limit",
+        type=int,
+        default=DEFAULT_OPTIMAL_MATCH_LIMIT,
+        help=f"With --matching optimal, per-component entity count above which "
+        f"dxfdiff falls back to greedy matching for just that component instead "
+        f"of solving it exactly (default: {DEFAULT_OPTIMAL_MATCH_LIMIT}); a "
+        f"warning naming the affected group is printed/reported when this "
+        f"triggers",
     )
     compare.add_argument("--layers", type=str, help="Comma-separated list of layers to include")
     compare.add_argument(
@@ -171,10 +191,14 @@ def run_compare(args) -> int:
         ignore_layers=ignore_layers,
         include_paperspace=args.include_paperspace,
         explode_blocks=args.explode_blocks,
+        matching=args.matching,
+        optimal_match_limit=args.optimal_match_limit,
     )
 
     warning_text = lopsided_warning_text(result)
     if warning_text:
+        print(f"warning: {warning_text}", file=sys.stderr)
+    for warning_text in oversized_groups_text(result):
         print(f"warning: {warning_text}", file=sys.stderr)
 
     if not args.quiet:

@@ -31,6 +31,19 @@ def lopsided_warning_text(diff_result: DiffResult) -> Optional[str]:
     return _LOPSIDED_WARNING_TEMPLATES[kind].format(**kwargs)
 
 
+def oversized_groups_text(diff_result: DiffResult) -> list:
+    """English text for each entry in DiffResult.oversized_groups - a
+    (type, layer) group whose --matching optimal solve had to fall back
+    to greedy for one oversized connected component instead of solving
+    it exactly, because it exceeded --optimal-match-limit."""
+    return [
+        f"group {dxftype}/{layer} has {size} entities in one connected "
+        f"component, above --optimal-match-limit - fell back to greedy "
+        f"matching for that component instead of solving it exactly"
+        for dxftype, layer, size in diff_result.oversized_groups
+    ]
+
+
 def to_dict(diff_result: DiffResult, old_path: str, new_path: str, precision: int) -> dict:
     return {
         "old": str(old_path),
@@ -40,6 +53,7 @@ def to_dict(diff_result: DiffResult, old_path: str, new_path: str, precision: in
         "summary": diff_result.counts(),
         "totals": diff_result.totals(),
         "warning": lopsided_warning_text(diff_result),
+        "oversized_groups_warnings": oversized_groups_text(diff_result),
         "removed": [describe_entity(e) for e in diff_result.removed],
         "added": [describe_entity(e) for e in diff_result.added],
         "modified": [modification_summary(o, n) for o, n in diff_result.modified],

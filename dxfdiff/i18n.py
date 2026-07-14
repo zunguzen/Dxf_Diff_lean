@@ -101,6 +101,21 @@ TRANSLATIONS: dict[str, dict[str, str]] = {
         "ru": "Сохранять структуру нового файла (наложение)",
         "en": "Preserve new file structure (overlay diff)",
     },
+    "label_matching": {
+        "ru": "Сопоставление:",
+        "en": "Matching:",
+    },
+    "warn_oversized_group": {
+        "ru": "Для некоторых групп объектов точный (оптимальный) подбор пар "
+        "пришлось заменить на приближённый из-за большого размера группы:"
+        "\n\n{groups}",
+        "en": "Exact (optimal) pairing had to fall back to an approximate "
+        "match for some entity groups because of their size:\n\n{groups}",
+    },
+    "warn_oversized_group_item": {
+        "ru": "- {dxftype} [{layer}]: {size} объектов в одной связной группе",
+        "en": "- {dxftype} [{layer}]: {size} entities in one connected group",
+    },
     "version_dialog_title": {
         "ru": "Версия файла",
         "en": "File version",
