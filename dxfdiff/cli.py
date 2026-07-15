@@ -117,6 +117,17 @@ def build_parser() -> argparse.ArgumentParser:
         "--ignore-layers", type=str, help="Comma-separated list of layers to exclude"
     )
     compare.add_argument(
+        "--types",
+        type=str,
+        help="Comma-separated list of DXF entity types to include (e.g. LINE,CIRCLE)",
+    )
+    compare.add_argument(
+        "--ignore-types",
+        type=str,
+        help="Comma-separated list of DXF entity types to exclude (e.g. HATCH,DIMENSION) - "
+        "useful to skip entity types you don't need diffed at all",
+    )
+    compare.add_argument(
         "--include-paperspace", action="store_true", help="Also diff paperspace layouts"
     )
     compare.add_argument(
@@ -181,6 +192,8 @@ def run_compare(args) -> int:
 
     layers = _split_csv(args.layers)
     ignore_layers = _split_csv(args.ignore_layers)
+    entity_types = _split_csv(args.types)
+    ignore_entity_types = _split_csv(args.ignore_types)
 
     result = diff_documents(
         old_doc,
@@ -189,6 +202,8 @@ def run_compare(args) -> int:
         max_move_distance=args.max_move_distance,
         layers=layers,
         ignore_layers=ignore_layers,
+        entity_types=entity_types,
+        ignore_entity_types=ignore_entity_types,
         include_paperspace=args.include_paperspace,
         explode_blocks=args.explode_blocks,
         matching=args.matching,

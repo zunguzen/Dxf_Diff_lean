@@ -107,6 +107,54 @@ def test_layer_filter_excludes_other_layers():
     assert result.is_identical
 
 
+def test_entity_type_filter_includes_only_listed_types():
+    old, old_msp = _doc()
+    new, new_msp = _doc()
+    old_msp.add_line((0, 0), (1, 1))
+    old_msp.add_circle((5, 5), 2)
+    new_msp.add_line((0, 0), (1, 1))
+
+    result = diff_documents(old, new, entity_types=["LINE"])
+
+    assert result.is_identical
+
+
+def test_ignore_entity_types_excludes_listed_types():
+    old, old_msp = _doc()
+    new, new_msp = _doc()
+    old_msp.add_line((0, 0), (1, 1))
+    old_msp.add_hatch(color=1)
+    new_msp.add_line((0, 0), (1, 1))
+
+    result = diff_documents(old, new, ignore_entity_types=["HATCH"])
+
+    assert result.is_identical
+
+
+def test_ignore_entity_types_is_case_insensitive():
+    old, old_msp = _doc()
+    new, new_msp = _doc()
+    old_msp.add_line((0, 0), (1, 1))
+    old_msp.add_hatch(color=1)
+    new_msp.add_line((0, 0), (1, 1))
+
+    result = diff_documents(old, new, ignore_entity_types=["hatch"])
+
+    assert result.is_identical
+
+
+def test_ignore_entity_types_does_not_affect_other_types():
+    old, old_msp = _doc()
+    new, new_msp = _doc()
+    old_msp.add_line((0, 0), (1, 1))
+    old_msp.add_circle((5, 5), 2)
+    new_msp.add_line((0, 0), (1, 1))
+
+    result = diff_documents(old, new, ignore_entity_types=["HATCH"])
+
+    assert result.counts()["removed"] == 1  # the circle is still compared
+
+
 def test_max_move_distance_splits_far_apart_entities():
     old, old_msp = _doc()
     new, new_msp = _doc()

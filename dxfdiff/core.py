@@ -279,6 +279,7 @@ def extract_entities(
     entity_types: Optional[Iterable[str]] = None,
     include_paperspace: bool = False,
     explode_blocks: bool = False,
+    ignore_entity_types: Optional[Iterable[str]] = None,
 ) -> list:
     """Flatten modelspace (and optionally paperspace layouts) into a
     plain list of entities, applying optional layer/type filters.
@@ -293,6 +294,7 @@ def extract_entities(
     layers_set = {l.upper() for l in layers} if layers else None
     ignore_set = {l.upper() for l in ignore_layers} if ignore_layers else None
     types_set = {t.upper() for t in entity_types} if entity_types else None
+    ignore_types_set = {t.upper() for t in ignore_entity_types} if ignore_entity_types else None
 
     spaces = [doc.modelspace()]
     if include_paperspace:
@@ -315,6 +317,8 @@ def extract_entities(
                 if ignore_set is not None and layer in ignore_set:
                     continue
                 if types_set is not None and c.dxftype() not in types_set:
+                    continue
+                if ignore_types_set is not None and c.dxftype() in ignore_types_set:
                     continue
                 entities.append(c)
     return entities
@@ -577,13 +581,26 @@ def diff_documents(
     explode_blocks: bool = False,
     matching: str = "optimal",
     optimal_match_limit: int = DEFAULT_OPTIMAL_MATCH_LIMIT,
+    ignore_entity_types: Optional[Iterable[str]] = None,
 ) -> DiffResult:
     """Convenience wrapper: extract entities from both documents and diff them."""
     old_entities = extract_entities(
-        old_doc, layers, ignore_layers, entity_types, include_paperspace, explode_blocks
+        old_doc,
+        layers,
+        ignore_layers,
+        entity_types,
+        include_paperspace,
+        explode_blocks,
+        ignore_entity_types,
     )
     new_entities = extract_entities(
-        new_doc, layers, ignore_layers, entity_types, include_paperspace, explode_blocks
+        new_doc,
+        layers,
+        ignore_layers,
+        entity_types,
+        include_paperspace,
+        explode_blocks,
+        ignore_entity_types,
     )
     return diff_entities(
         old_entities, new_entities, precision, max_move_distance, matching, optimal_match_limit

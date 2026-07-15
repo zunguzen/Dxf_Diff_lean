@@ -193,6 +193,8 @@ Key options (`dxfdiff compare -h` for the full list):
 - `--matching {optimal,greedy}` - how leftover entities are paired as "modified" (default `optimal`) - see "Matching mode" below
 - `--optimal-match-limit N` - per-component entity count above which `--matching optimal` falls back to greedy for just that component (default 500) - see "Matching mode" below
 - `--layers L1,L2` / `--ignore-layers L1,L2` - restrict the comparison to specific layers
+- `--types T1,T2` / `--ignore-types T1,T2` - restrict the comparison to (or exclude) specific
+  DXF entity types (e.g. `--ignore-types HATCH,DIMENSION` to skip entity types you don't need diffed at all)
 - `--include-paperspace` - also diff paperspace layouts (modelspace only by default)
 - `--explode-blocks` - compare each block reference's (`INSERT`) actual geometry instead
   of treating it as one atomic entity - see "Block references" below
@@ -356,7 +358,9 @@ lopsided diff means large chunks of a file didn't load at all.
   "Explode blocks" is enabled (see "Block references" above).
 - Complex entities without a dedicated geometric extractor (e.g.
   `HATCH`, `DIMENSION`) fall back to a bounding-box signature, which is
-  coarser than a full geometric comparison.
+  coarser than a full geometric comparison. Use `--ignore-types
+  HATCH,DIMENSION` to skip these entirely if you don't need them
+  diffed at all.
 - `.dwg` files are converted to/from DXF via the external ODA File
   Converter process, which adds a small delay per file and must be
   installed separately (see "DWG support" above).
