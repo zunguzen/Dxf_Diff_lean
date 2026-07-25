@@ -1,7 +1,16 @@
 import ezdxf
 import pytest
 
-from dxfdiff.core import diff_documents, diff_entities, entity_signature, extract_entities
+import math
+import random
+
+from dxfdiff.core import (
+    _generate_candidates,
+    diff_documents,
+    diff_entities,
+    entity_signature,
+    extract_entities,
+)
 
 
 def _doc():
@@ -164,6 +173,64 @@ def test_max_move_distance_splits_far_apart_entities():
     result = diff_documents(old, new, max_move_distance=10)
 
     assert result.counts() == {"unchanged": 0, "removed": 1, "added": 1, "modified": 0}
+
+
+# --------------------------------------------------------------------------
+# _generate_candidates (KD-tree candidate generation)
+# --------------------------------------------------------------------------
+
+
+def _brute_force_candidates(old_centers, new_centers, max_move_distance):
+    return sorted(
+        (round(math.dist(oc, nc), 9), oi, ni)
+        for oi, oc in enumerate(old_centers)
+        for ni, nc in enumerate(new_centers)
+        if max_move_distance is None or math.dist(oc, nc) <= max_move_distance
+    )
+
+
+def test_generate_candidates_includes_pair_exactly_at_cutoff():
+    old_centers = [(0.0, 0.0, 0.0)]
+    new_centers = [(3.0, 4.0, 0.0)]  # distance is exactly 5.0
+
+    candidates = _generate_candidates(old_centers, new_centers, 5.0)
+
+    assert candidates == [(5.0, 0, 0)]
+
+
+def test_generate_candidates_excludes_pair_just_beyond_cutoff():
+    old_centers = [(0.0, 0.0, 0.0)]
+    new_centers = [(3.0, 4.0, 0.0)]  # distance is exactly 5.0
+
+    candidates = _generate_candidates(old_centers, new_centers, 4.999999)
+
+    assert candidates == []
+
+
+def test_generate_candidates_matches_brute_force_enumeration():
+    """KD-tree-based candidate generation must find exactly the same
+    pairs as the naive nested-loop it replaced, for both a finite
+    cutoff and the unbounded (None/inf) fallback path."""
+    rng = random.Random(42)
+    old_centers = [(rng.uniform(0, 20), rng.uniform(0, 20), 0.0) for _ in range(40)]
+    new_centers = [(rng.uniform(0, 20), rng.uniform(0, 20), 0.0) for _ in range(35)]
+
+    for cutoff in (0.0, 1.5, 5.0, 100.0, None, math.inf):
+        got = sorted(
+            (round(d, 9), oi, ni)
+            for d, oi, ni in _generate_candidates(old_centers, new_centers, cutoff)
+        )
+        expected = _brute_force_candidates(old_centers, new_centers, cutoff)
+        assert got == expected, f"mismatch at cutoff={cutoff}"
+
+
+def test_generate_candidates_unbounded_cutoff_returns_full_cross_product():
+    old_centers = [(0.0, 0.0, 0.0), (10.0, 10.0, 0.0)]
+    new_centers = [(0.0, 0.0, 0.0), (1000.0, 1000.0, 0.0)]
+
+    for cutoff in (None, math.inf):
+        candidates = _generate_candidates(old_centers, new_centers, cutoff)
+        assert len(candidates) == len(old_centers) * len(new_centers)
 
 
 def test_signature_ignores_handle_differs_by_geometry():

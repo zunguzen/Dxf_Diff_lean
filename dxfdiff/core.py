@@ -30,6 +30,7 @@ from ezdxf import bbox
 from ezdxf.document import Drawing
 from ezdxf.entities import DXFEntity
 from scipy.optimize import linear_sum_assignment
+from scipy.spatial import cKDTree
 
 # Entity types we know how to build a precise geometric signature for.
 # Anything else falls back to a bounding-box based signature.
@@ -336,6 +337,41 @@ def _drawing_diagonal(entities) -> Optional[float]:
     return None
 
 
+def _generate_candidates(old_centers, new_centers, max_move_distance):
+    """Build (distance, old_index, new_index) candidates for every
+    old/new pair within max_move_distance, without materializing the
+    full old x new cross product first.
+
+    A naive nested loop over every (old, new) pair is O(n*m) in both
+    time and memory - for a single dense/repetitive (type, layer) group
+    (a bolt-hole grid, a rebar pattern, ...) with a few thousand
+    leftover entities on each side, that alone can allocate gigabytes
+    before matching even starts. Since a finite max_move_distance means
+    only *spatially nearby* pairs are ever eligible, a KD-tree radius
+    query finds them directly - cost scales with how many pairs are
+    actually within range, not with group_size^2.
+
+    Falls back to the full O(n*m) enumeration only when there is no
+    finite cutoff at all (max_move_distance is None or infinite): in
+    that case every pair is a legitimate candidate by definition, and
+    no spatial index can avoid examining all of them - this is an
+    explicit opt-out of the distance cutoff, not the default path.
+    """
+    if max_move_distance is None or not math.isfinite(max_move_distance):
+        return [
+            (math.dist(oc, nc), oi, ni)
+            for oi, oc in enumerate(old_centers)
+            for ni, nc in enumerate(new_centers)
+        ]
+
+    new_tree = cKDTree(new_centers)
+    candidates = []
+    for oi, oc in enumerate(old_centers):
+        for ni in new_tree.query_ball_point(oc, max_move_distance):
+            candidates.append((math.dist(oc, new_centers[ni]), oi, ni))
+    return candidates
+
+
 def _greedy_pair_candidates(candidates):
     """Claim (oi, ni) pairs from cheapest candidate up, skipping any pair
     touching an already-claimed index. `candidates` is a list of
@@ -477,12 +513,7 @@ def _match_modified(
             old_centers = [entity_center(e) for e in olds]
             new_centers = [entity_center(e) for e in news]
 
-            candidates = []
-            for oi, oc in enumerate(old_centers):
-                for ni, nc in enumerate(new_centers):
-                    d = math.dist(oc, nc)
-                    if max_move_distance is None or d <= max_move_distance:
-                        candidates.append((d, oi, ni))
+            candidates = _generate_candidates(old_centers, new_centers, max_move_distance)
 
             if matching == "optimal":
                 pairs = _match_group_optimal(

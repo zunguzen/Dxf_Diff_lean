@@ -280,6 +280,17 @@ separate removed+added). Two strategies are available via
 hard, real-unit pre-filter on which pairs are even candidates. It is
 unaffected by the choice of matching strategy.
 
+Candidate pairs (old leftover, new leftover, within `--max-move-distance`)
+are found with a KD-tree radius query (`scipy.spatial.cKDTree`) rather
+than checking every old/new pair - cost scales with how many pairs are
+actually nearby, not with `len(old) * len(new)`, which matters a lot on
+a large drawing with thousands of leftover entities on one layer. This
+applies to both `optimal` and `greedy`. The one case this can't help is
+an explicit, unbounded `--max-move-distance` (`inf`, or a value so
+large it covers the whole drawing) - then every pair genuinely is a
+candidate and there's no way around examining all of them, so avoid
+disabling the cutoff on a large, entity-dense drawing.
+
 For performance, `optimal` first splits each group's *eligible* pairs
 (old leftover, new leftover, within `--max-move-distance` of each
 other) into independent connected components - solving each separately
