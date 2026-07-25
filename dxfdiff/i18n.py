@@ -116,6 +116,19 @@ TRANSLATIONS: dict[str, dict[str, str]] = {
         "ru": "- {dxftype} [{layer}]: {size} объектов в одной связной группе",
         "en": "- {dxftype} [{layer}]: {size} entities in one connected group",
     },
+    "warn_unbounded_group": {
+        "ru": "Для некоторых групп объектов ограничение на расстояние перемещения "
+        "отключено, поэтому все пары старых/новых объектов были перебраны "
+        "полностью - это может быть медленно и требовать много памяти:"
+        "\n\n{groups}",
+        "en": "Some entity groups had no effective move-distance cutoff, so "
+        "every old/new pair had to be examined in full - this can be slow "
+        "and memory-heavy:\n\n{groups}",
+    },
+    "warn_unbounded_group_item": {
+        "ru": "- {dxftype} [{layer}]: {old}x{new} пар",
+        "en": "- {dxftype} [{layer}]: {old}x{new} pairs",
+    },
     "version_dialog_title": {
         "ru": "Версия файла",
         "en": "File version",

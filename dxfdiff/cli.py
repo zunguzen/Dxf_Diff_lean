@@ -21,7 +21,13 @@ from . import __version__
 from .core import DEFAULT_OPTIMAL_MATCH_LIMIT, diff_documents
 from .io_utils import SUPPORTED_DXF_VERSIONS, UnsupportedFileFormat, load_document, save_document
 from .render import build_diff_document, render_to_file
-from .report import format_text_report, lopsided_warning_text, oversized_groups_text, to_dict
+from .report import (
+    format_text_report,
+    lopsided_warning_text,
+    oversized_groups_text,
+    to_dict,
+    unbounded_groups_text,
+)
 
 
 def _split_csv(value):
@@ -214,6 +220,8 @@ def run_compare(args) -> int:
     if warning_text:
         print(f"warning: {warning_text}", file=sys.stderr)
     for warning_text in oversized_groups_text(result):
+        print(f"warning: {warning_text}", file=sys.stderr)
+    for warning_text in unbounded_groups_text(result):
         print(f"warning: {warning_text}", file=sys.stderr)
 
     if not args.quiet:

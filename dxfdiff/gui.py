@@ -418,6 +418,21 @@ class DxfDiffApp:
                 "dxfdiff", self.t("warn_oversized_group", groups=groups_text)
             )
 
+        if result.unbounded_groups:
+            groups_text = "\n".join(
+                self.t(
+                    "warn_unbounded_group_item",
+                    dxftype=dxftype,
+                    layer=layer,
+                    old=old_count,
+                    new=new_count,
+                )
+                for dxftype, layer, old_count, new_count in result.unbounded_groups
+            )
+            messagebox.showwarning(
+                "dxfdiff", self.t("warn_unbounded_group", groups=groups_text)
+            )
+
         audit_errors = getattr(target_doc, "dxfdiff_audit_errors", [])
         if audit_errors:
             shown = audit_errors[:10]

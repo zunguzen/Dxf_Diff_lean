@@ -51,6 +51,13 @@ AUTO_MATCH_RATIO = 0.1
 # nearly everything is near everything else).
 DEFAULT_OPTIMAL_MATCH_LIMIT = 500
 
+# When max_move_distance is disabled entirely (None or non-finite), candidate
+# generation can't use a spatial index (see _generate_candidates) and falls
+# back to examining every old x new pair - a group whose old_count * new_count
+# exceeds this is worth flagging, since that fallback is the one case where
+# candidate generation is still O(n*m) in time and memory.
+UNBOUNDED_GROUP_WARN_THRESHOLD = 100_000
+
 # Multiplier applied to the largest real (eligible) cost within a
 # component to build a placeholder cost for cells that aren't eligible
 # (out of range) - large enough that the solver never prefers an
@@ -197,6 +204,9 @@ class DiffResult:
     added: list = field(default_factory=list)  # list[new]
     modified: list = field(default_factory=list)  # list[(old, new)]
     oversized_groups: list = field(default_factory=list)  # list[(dxftype, layer, size)]
+    unbounded_groups: list = field(
+        default_factory=list
+    )  # list[(dxftype, layer, old_count, new_count)]
 
     def counts(self) -> dict:
         return {
@@ -504,12 +514,18 @@ def _match_modified(
     removed = []
     added = []
     oversized_groups = []
+    unbounded_groups = []
+    is_unbounded_cutoff = max_move_distance is None or not math.isfinite(max_move_distance)
 
     for key in set(groups_old) | set(groups_new):
         olds = groups_old.get(key, [])
         news = groups_new.get(key, [])
 
         if olds and news:
+            if is_unbounded_cutoff and len(olds) * len(news) > UNBOUNDED_GROUP_WARN_THRESHOLD:
+                dxftype, layer = key
+                unbounded_groups.append((dxftype, layer, len(olds), len(news)))
+
             old_centers = [entity_center(e) for e in olds]
             new_centers = [entity_center(e) for e in news]
 
@@ -533,7 +549,7 @@ def _match_modified(
             removed.extend(olds)
             added.extend(news)
 
-    return modified, removed, added, oversized_groups
+    return modified, removed, added, oversized_groups, unbounded_groups
 
 
 def diff_entities(
@@ -551,7 +567,9 @@ def diff_entities(
     to still be paired up as a single "modified" entity rather than a
     separate removal + addition. If left as None (the default), it is
     derived automatically as AUTO_MATCH_RATIO of the combined drawing's
-    bounding-box diagonal. Pass math.inf to disable the cap entirely.
+    bounding-box diagonal. Pass math.inf to disable the cap entirely -
+    doing so on a large group disables the KD-tree candidate-generation
+    shortcut too (see DiffResult.unbounded_groups), so it isn't free.
 
     matching selects how leftover entities within a (type, layer) group
     are paired up as "modified": "optimal" (default) finds the globally
@@ -587,7 +605,7 @@ def diff_entities(
         if diag:
             max_move_distance = diag * AUTO_MATCH_RATIO
 
-    modified, removed, added, oversized_groups = _match_modified(
+    modified, removed, added, oversized_groups, unbounded_groups = _match_modified(
         remaining_old, remaining_new, max_move_distance, matching, optimal_match_limit
     )
 
@@ -597,6 +615,7 @@ def diff_entities(
         added=added,
         modified=modified,
         oversized_groups=oversized_groups,
+        unbounded_groups=unbounded_groups,
     )
 
 

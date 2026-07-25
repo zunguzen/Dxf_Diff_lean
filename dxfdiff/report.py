@@ -44,6 +44,22 @@ def oversized_groups_text(diff_result: DiffResult) -> list:
     ]
 
 
+def unbounded_groups_text(diff_result: DiffResult) -> list:
+    """English text for each entry in DiffResult.unbounded_groups - a
+    (type, layer) group large enough to be worth flagging that got
+    matched with no effective --max-move-distance cutoff (disabled via
+    None/inf), so every old x new pair had to be examined in full
+    instead of using the KD-tree shortcut - this can be slow and
+    memory-heavy for a large group."""
+    return [
+        f"group {dxftype}/{layer} has no effective --max-move-distance cutoff "
+        f"and {old_count}x{new_count} candidate pairs were enumerated in full "
+        f"- this can be slow and memory-heavy; consider setting a finite "
+        f"--max-move-distance"
+        for dxftype, layer, old_count, new_count in diff_result.unbounded_groups
+    ]
+
+
 def to_dict(diff_result: DiffResult, old_path: str, new_path: str, precision: int) -> dict:
     return {
         "old": str(old_path),
@@ -54,6 +70,7 @@ def to_dict(diff_result: DiffResult, old_path: str, new_path: str, precision: in
         "totals": diff_result.totals(),
         "warning": lopsided_warning_text(diff_result),
         "oversized_groups_warnings": oversized_groups_text(diff_result),
+        "unbounded_groups_warnings": unbounded_groups_text(diff_result),
         "removed": [describe_entity(e) for e in diff_result.removed],
         "added": [describe_entity(e) for e in diff_result.added],
         "modified": [modification_summary(o, n) for o, n in diff_result.modified],

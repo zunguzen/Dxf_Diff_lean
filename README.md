@@ -289,7 +289,11 @@ applies to both `optimal` and `greedy`. The one case this can't help is
 an explicit, unbounded `--max-move-distance` (`inf`, or a value so
 large it covers the whole drawing) - then every pair genuinely is a
 candidate and there's no way around examining all of them, so avoid
-disabling the cutoff on a large, entity-dense drawing.
+disabling the cutoff on a large, entity-dense drawing. If a (type,
+layer) group is large enough for this to matter, dxfdiff prints a
+warning (console/JSON `unbounded_groups_warnings`/GUI popup) naming the
+group and its old x new pair count, rather than silently taking minutes
+and gigabytes.
 
 For performance, `optimal` first splits each group's *eligible* pairs
 (old leftover, new leftover, within `--max-move-distance` of each

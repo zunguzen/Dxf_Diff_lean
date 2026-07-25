@@ -5,6 +5,7 @@ import math
 import random
 
 from dxfdiff.core import (
+    UNBOUNDED_GROUP_WARN_THRESHOLD,
     _generate_candidates,
     diff_documents,
     diff_entities,
@@ -518,3 +519,38 @@ def test_oversized_component_fallback_not_triggered_below_limit():
     )
 
     assert result.oversized_groups == []
+
+
+def test_unbounded_cutoff_warns_for_large_group():
+    # side length large enough that old_count * new_count clears
+    # UNBOUNDED_GROUP_WARN_THRESHOLD
+    side = int(UNBOUNDED_GROUP_WARN_THRESHOLD**0.5) + 5
+    old, old_msp = _doc()
+    new, new_msp = _doc()
+    for i in range(side):
+        old_msp.add_circle((i, 0), 0.1, dxfattribs={"layer": "GRID"})
+        new_msp.add_circle((i, 1), 0.1, dxfattribs={"layer": "GRID"})
+
+    result = diff_documents(old, new, matching="greedy", max_move_distance=math.inf)
+
+    assert result.unbounded_groups == [("CIRCLE", "GRID", side, side)]
+
+
+def test_unbounded_cutoff_no_warning_for_small_group():
+    old, old_msp = _doc()
+    new, new_msp = _doc()
+    for i in range(10):
+        old_msp.add_circle((i, 0), 0.1, dxfattribs={"layer": "GRID"})
+        new_msp.add_circle((i, 1), 0.1, dxfattribs={"layer": "GRID"})
+
+    result = diff_documents(old, new, matching="greedy", max_move_distance=math.inf)
+
+    assert result.unbounded_groups == []
+
+
+def test_unbounded_cutoff_no_warning_with_finite_cutoff():
+    old, new = _lockstep_shift_docs()
+
+    result = diff_documents(old, new, matching="greedy", max_move_distance=100)
+
+    assert result.unbounded_groups == []
