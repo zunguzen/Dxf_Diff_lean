@@ -1,7 +1,7 @@
 import ezdxf
 
-from dxfdiff.core import diff_documents
-from dxfdiff.report import lopsided_warning_text, to_dict
+from dxfdiff.core import DiffResult, diff_documents
+from dxfdiff.report import lopsided_warning_text, to_dict, unbounded_groups_text
 
 
 def _doc():
@@ -55,3 +55,20 @@ def test_to_dict_warning_is_none_when_balanced():
     report = to_dict(result, "old.dxf", "new.dxf", precision=4)
 
     assert report["warning"] is None
+
+
+def test_unbounded_groups_text_empty_when_none_flagged():
+    result = DiffResult()
+
+    assert unbounded_groups_text(result) == []
+
+
+def test_unbounded_groups_text_mentions_group_and_pair_count():
+    result = DiffResult(unbounded_groups=[("CIRCLE", "GRID", 321, 321)])
+
+    texts = unbounded_groups_text(result)
+
+    assert len(texts) == 1
+    assert "CIRCLE/GRID" in texts[0]
+    assert "321x321" in texts[0]
+    assert "--max-move-distance" in texts[0]

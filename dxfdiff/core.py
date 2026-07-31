@@ -25,9 +25,12 @@ from dataclasses import dataclass, field
 from typing import Iterable, Optional
 
 import ezdxf
+import numpy as np
 from ezdxf import bbox
 from ezdxf.document import Drawing
 from ezdxf.entities import DXFEntity
+from scipy.optimize import linear_sum_assignment
+from scipy.spatial import cKDTree
 
 # Entity types we know how to build a precise geometric signature for.
 # Anything else falls back to a bounding-box based signature.
@@ -39,6 +42,28 @@ _DEFAULT_IGNORED_TYPES = {"VIEWPORT", "ACAD_TABLE"}
 # the same layer from being greedily paired up as a single "modified"
 # entity just because nothing else on that layer was left over.
 AUTO_MATCH_RATIO = 0.1
+
+# Above this many entities in a single connected component of the
+# eligibility graph (see _match_group_optimal), fall back to greedy
+# matching for that component instead of solving it exactly, since exact
+# (Hungarian) solving is O(k^3) and can get slow for a single huge,
+# densely-interconnected component (e.g. a giant bolt-hole grid where
+# nearly everything is near everything else).
+DEFAULT_OPTIMAL_MATCH_LIMIT = 500
+
+# When max_move_distance is disabled entirely (None or non-finite), candidate
+# generation can't use a spatial index (see _generate_candidates) and falls
+# back to examining every old x new pair - a group whose old_count * new_count
+# exceeds this is worth flagging, since that fallback is the one case where
+# candidate generation is still O(n*m) in time and memory.
+UNBOUNDED_GROUP_WARN_THRESHOLD = 100_000
+
+# Multiplier applied to the largest real (eligible) cost within a
+# component to build a placeholder cost for cells that aren't eligible
+# (out of range) - large enough that the solver never prefers an
+# ineligible pair over a real one, without depending on the drawing's
+# absolute coordinate scale.
+_PLACEHOLDER_MULTIPLIER = 1000.0
 
 
 def _round_point(point, ndigits: int) -> tuple:
@@ -178,6 +203,10 @@ class DiffResult:
     removed: list = field(default_factory=list)  # list[old]
     added: list = field(default_factory=list)  # list[new]
     modified: list = field(default_factory=list)  # list[(old, new)]
+    oversized_groups: list = field(default_factory=list)  # list[(dxftype, layer, size)]
+    unbounded_groups: list = field(
+        default_factory=list
+    )  # list[(dxftype, layer, old_count, new_count)]
 
     def counts(self) -> dict:
         return {
@@ -261,6 +290,7 @@ def extract_entities(
     entity_types: Optional[Iterable[str]] = None,
     include_paperspace: bool = False,
     explode_blocks: bool = False,
+    ignore_entity_types: Optional[Iterable[str]] = None,
 ) -> list:
     """Flatten modelspace (and optionally paperspace layouts) into a
     plain list of entities, applying optional layer/type filters.
@@ -275,6 +305,7 @@ def extract_entities(
     layers_set = {l.upper() for l in layers} if layers else None
     ignore_set = {l.upper() for l in ignore_layers} if ignore_layers else None
     types_set = {t.upper() for t in entity_types} if entity_types else None
+    ignore_types_set = {t.upper() for t in ignore_entity_types} if ignore_entity_types else None
 
     spaces = [doc.modelspace()]
     if include_paperspace:
@@ -298,6 +329,8 @@ def extract_entities(
                     continue
                 if types_set is not None and c.dxftype() not in types_set:
                     continue
+                if ignore_types_set is not None and c.dxftype() in ignore_types_set:
+                    continue
                 entities.append(c)
     return entities
 
@@ -314,9 +347,167 @@ def _drawing_diagonal(entities) -> Optional[float]:
     return None
 
 
-def _match_modified(remaining_old, remaining_new, max_move_distance: Optional[float]):
-    """Greedily pair leftover entities of the same type+layer by
-    nearest centroid distance; unpaired entities are removed/added."""
+def _generate_candidates(old_centers, new_centers, max_move_distance):
+    """Build (distance, old_index, new_index) candidates for every
+    old/new pair within max_move_distance, without materializing the
+    full old x new cross product first.
+
+    A naive nested loop over every (old, new) pair is O(n*m) in both
+    time and memory - for a single dense/repetitive (type, layer) group
+    (a bolt-hole grid, a rebar pattern, ...) with a few thousand
+    leftover entities on each side, that alone can allocate gigabytes
+    before matching even starts. Since a finite max_move_distance means
+    only *spatially nearby* pairs are ever eligible, a KD-tree radius
+    query finds them directly - cost scales with how many pairs are
+    actually within range, not with group_size^2.
+
+    Falls back to the full O(n*m) enumeration only when there is no
+    finite cutoff at all (max_move_distance is None or infinite): in
+    that case every pair is a legitimate candidate by definition, and
+    no spatial index can avoid examining all of them - this is an
+    explicit opt-out of the distance cutoff, not the default path.
+    """
+    if max_move_distance is None or not math.isfinite(max_move_distance):
+        return [
+            (math.dist(oc, nc), oi, ni)
+            for oi, oc in enumerate(old_centers)
+            for ni, nc in enumerate(new_centers)
+        ]
+
+    new_tree = cKDTree(new_centers)
+    candidates = []
+    for oi, oc in enumerate(old_centers):
+        for ni in new_tree.query_ball_point(oc, max_move_distance):
+            candidates.append((math.dist(oc, new_centers[ni]), oi, ni))
+    return candidates
+
+
+def _greedy_pair_candidates(candidates):
+    """Claim (oi, ni) pairs from cheapest candidate up, skipping any pair
+    touching an already-claimed index. `candidates` is a list of
+    (distance, oi, ni) tuples, already filtered to eligible pairs;
+    oi/ni are indices local to whatever old/new list the caller is
+    matching within (a whole group, or a single oversized component)."""
+    pairs = []
+    used_o, used_n = set(), set()
+    for _d, oi, ni in sorted(candidates, key=lambda c: c[0]):
+        if oi in used_o or ni in used_n:
+            continue
+        used_o.add(oi)
+        used_n.add(ni)
+        pairs.append((oi, ni))
+    return pairs
+
+
+def _solve_hungarian_component(comp_old, comp_new, comp_edges):
+    """Exact min-cost matching within one connected component of the
+    eligibility graph. comp_old/comp_new are lists of group-local
+    indices belonging to this component; comp_edges is the subset of
+    (distance, oi, ni) candidates whose oi/ni both fall in this
+    component. Returns a list of (oi, ni) pairs (group-local indices)."""
+    old_pos = {oi: a for a, oi in enumerate(comp_old)}
+    new_pos = {ni: b for b, ni in enumerate(comp_new)}
+    n, m = len(comp_old), len(comp_new)
+
+    real_costs = [d for d, _oi, _ni in comp_edges]
+    placeholder = max(max(real_costs, default=1.0), 1.0) * _PLACEHOLDER_MULTIPLIER
+
+    cost = np.full((n, m), placeholder, dtype=float)
+    for d, oi, ni in comp_edges:
+        cost[old_pos[oi], new_pos[ni]] = d
+
+    row_idx, col_idx = linear_sum_assignment(cost)
+    pairs = []
+    for a, b in zip(row_idx, col_idx):
+        if cost[a, b] < placeholder:
+            pairs.append((comp_old[a], comp_new[b]))
+    return pairs
+
+
+def _match_group_optimal(n, m, candidates, optimal_match_limit, group_key, oversized_groups):
+    """Optimal (min-cost) pairing within one (type, layer) group.
+
+    Splits the group's eligibility graph (old leftovers on one side, new
+    on the other, an edge wherever a candidate pair passed the
+    max_move_distance gate) into connected components first - this is
+    lossless, since no edge ever crosses two components by definition,
+    so solving each component separately is exactly equivalent to
+    solving the whole group at once. Components at or below
+    optimal_match_limit are solved exactly (Hungarian/scipy); an
+    oversized component falls back to greedy matching *within that
+    component only*, and is reported via oversized_groups so the
+    fallback is visible rather than silently degrading the result.
+    """
+    # union-find over n+m nodes: old index i -> node i, new index j -> node n+j
+    parent = list(range(n + m))
+
+    def find(x):
+        while parent[x] != x:
+            parent[x] = parent[parent[x]]
+            x = parent[x]
+        return x
+
+    def union(a, b):
+        ra, rb = find(a), find(b)
+        if ra != rb:
+            parent[ra] = rb
+
+    for _d, oi, ni in candidates:
+        union(oi, n + ni)
+
+    comp_old = defaultdict(list)
+    comp_new = defaultdict(list)
+    for oi in range(n):
+        comp_old[find(oi)].append(oi)
+    for ni in range(m):
+        comp_new[find(n + ni)].append(ni)
+
+    comp_edges = defaultdict(list)
+    for d, oi, ni in candidates:
+        comp_edges[find(oi)].append((d, oi, ni))
+
+    pairs = []
+    for root in set(comp_old) | set(comp_new):
+        olds = comp_old.get(root, [])
+        news = comp_new.get(root, [])
+        if not olds or not news:
+            continue  # isolated leftover(s), no eligible edge -> stays removed/added
+
+        comp_size = max(len(olds), len(news))
+        edges = comp_edges.get(root, [])
+        if comp_size <= optimal_match_limit:
+            pairs.extend(_solve_hungarian_component(olds, news, edges))
+        else:
+            dxftype, layer = group_key
+            oversized_groups.append((dxftype, layer, comp_size))
+            pairs.extend(_greedy_pair_candidates(edges))
+
+    return pairs
+
+
+def _match_modified(
+    remaining_old,
+    remaining_new,
+    max_move_distance: Optional[float],
+    matching: str = "optimal",
+    optimal_match_limit: int = DEFAULT_OPTIMAL_MATCH_LIMIT,
+):
+    """Pair leftover entities of the same type+layer as 'modified';
+    unpaired entities are removed/added.
+
+    matching="optimal" (default) finds the globally minimum-cost pairing
+    per group via the Hungarian algorithm (falling back to greedy only
+    for a component that exceeds optimal_match_limit, see
+    _match_group_optimal). matching="greedy" reproduces the original
+    behavior: candidates sorted by distance ascending, claimed
+    cheapest-first. matching="none" skips pairing entirely - every
+    leftover is reported as removed/added, nothing is ever "modified".
+    This is the cheapest option by far: no per-group candidate
+    generation, no distance computation, no solving at all.
+    """
+    if matching == "none":
+        return [], list(remaining_old), list(remaining_new), [], []
+
     groups_old = defaultdict(list)
     for e in remaining_old:
         groups_old[(e.dxftype(), e.dxf.layer)].append(e)
@@ -328,29 +519,34 @@ def _match_modified(remaining_old, remaining_new, max_move_distance: Optional[fl
     modified = []
     removed = []
     added = []
+    oversized_groups = []
+    unbounded_groups = []
+    is_unbounded_cutoff = max_move_distance is None or not math.isfinite(max_move_distance)
 
     for key in set(groups_old) | set(groups_new):
         olds = groups_old.get(key, [])
         news = groups_new.get(key, [])
 
         if olds and news:
+            if is_unbounded_cutoff and len(olds) * len(news) > UNBOUNDED_GROUP_WARN_THRESHOLD:
+                dxftype, layer = key
+                unbounded_groups.append((dxftype, layer, len(olds), len(news)))
+
             old_centers = [entity_center(e) for e in olds]
             new_centers = [entity_center(e) for e in news]
 
-            candidates = []
-            for oi, oc in enumerate(old_centers):
-                for ni, nc in enumerate(new_centers):
-                    d = math.dist(oc, nc)
-                    if max_move_distance is None or d <= max_move_distance:
-                        candidates.append((d, oi, ni))
-            candidates.sort(key=lambda c: c[0])
+            candidates = _generate_candidates(old_centers, new_centers, max_move_distance)
 
-            used_o, used_n = set(), set()
-            for _d, oi, ni in candidates:
-                if oi in used_o or ni in used_n:
-                    continue
-                used_o.add(oi)
-                used_n.add(ni)
+            if matching == "optimal":
+                pairs = _match_group_optimal(
+                    len(olds), len(news), candidates, optimal_match_limit, key, oversized_groups
+                )
+            else:
+                pairs = _greedy_pair_candidates(candidates)
+
+            used_o = {oi for oi, _ni in pairs}
+            used_n = {ni for _oi, ni in pairs}
+            for oi, ni in pairs:
                 modified.append((olds[oi], news[ni]))
 
             removed.extend(olds[i] for i in range(len(olds)) if i not in used_o)
@@ -359,7 +555,7 @@ def _match_modified(remaining_old, remaining_new, max_move_distance: Optional[fl
             removed.extend(olds)
             added.extend(news)
 
-    return modified, removed, added
+    return modified, removed, added, oversized_groups, unbounded_groups
 
 
 def diff_entities(
@@ -367,6 +563,8 @@ def diff_entities(
     new_entities: list,
     precision: int = 4,
     max_move_distance: Optional[float] = None,
+    matching: str = "optimal",
+    optimal_match_limit: int = DEFAULT_OPTIMAL_MATCH_LIMIT,
 ) -> DiffResult:
     """Compare two lists of entities and classify each one as
     unchanged, removed, added or modified.
@@ -375,7 +573,21 @@ def diff_entities(
     to still be paired up as a single "modified" entity rather than a
     separate removal + addition. If left as None (the default), it is
     derived automatically as AUTO_MATCH_RATIO of the combined drawing's
-    bounding-box diagonal. Pass math.inf to disable the cap entirely.
+    bounding-box diagonal. Pass math.inf to disable the cap entirely -
+    doing so on a large group disables the KD-tree candidate-generation
+    shortcut too (see DiffResult.unbounded_groups), so it isn't free.
+
+    matching selects how leftover entities within a (type, layer) group
+    are paired up as "modified": "optimal" (default) finds the globally
+    minimum-cost pairing (Hungarian algorithm); "greedy" reproduces the
+    original cheapest-edge-first heuristic; "none" skips pairing
+    entirely - every leftover is reported as removed/added and nothing
+    is ever "modified", which is much cheaper if that distinction isn't
+    needed (no candidate generation, no distance computation, no
+    solving; max_move_distance is also never resolved/used).
+    optimal_match_limit caps how large a single connected component of
+    candidate pairs may be before falling back to greedy for just that
+    component (see DiffResult.oversized_groups).
     """
     old_by_sig = defaultdict(list)
     for e in old_entities:
@@ -398,14 +610,23 @@ def diff_entities(
         remaining_old.extend(olds[n:])
         remaining_new.extend(news[n:])
 
-    if max_move_distance is None:
+    if matching != "none" and max_move_distance is None:
         diag = _drawing_diagonal(list(old_entities) + list(new_entities))
         if diag:
             max_move_distance = diag * AUTO_MATCH_RATIO
 
-    modified, removed, added = _match_modified(remaining_old, remaining_new, max_move_distance)
+    modified, removed, added, oversized_groups, unbounded_groups = _match_modified(
+        remaining_old, remaining_new, max_move_distance, matching, optimal_match_limit
+    )
 
-    return DiffResult(unchanged=unchanged, removed=removed, added=added, modified=modified)
+    return DiffResult(
+        unchanged=unchanged,
+        removed=removed,
+        added=added,
+        modified=modified,
+        oversized_groups=oversized_groups,
+        unbounded_groups=unbounded_groups,
+    )
 
 
 def diff_documents(
@@ -418,15 +639,32 @@ def diff_documents(
     entity_types: Optional[Iterable[str]] = None,
     include_paperspace: bool = False,
     explode_blocks: bool = False,
+    matching: str = "optimal",
+    optimal_match_limit: int = DEFAULT_OPTIMAL_MATCH_LIMIT,
+    ignore_entity_types: Optional[Iterable[str]] = None,
 ) -> DiffResult:
     """Convenience wrapper: extract entities from both documents and diff them."""
     old_entities = extract_entities(
-        old_doc, layers, ignore_layers, entity_types, include_paperspace, explode_blocks
+        old_doc,
+        layers,
+        ignore_layers,
+        entity_types,
+        include_paperspace,
+        explode_blocks,
+        ignore_entity_types,
     )
     new_entities = extract_entities(
-        new_doc, layers, ignore_layers, entity_types, include_paperspace, explode_blocks
+        new_doc,
+        layers,
+        ignore_layers,
+        entity_types,
+        include_paperspace,
+        explode_blocks,
+        ignore_entity_types,
     )
-    return diff_entities(old_entities, new_entities, precision, max_move_distance)
+    return diff_entities(
+        old_entities, new_entities, precision, max_move_distance, matching, optimal_match_limit
+    )
 
 
 def describe_entity(entity: DXFEntity) -> str:

@@ -101,6 +101,34 @@ TRANSLATIONS: dict[str, dict[str, str]] = {
         "ru": "Сохранять структуру нового файла (наложение)",
         "en": "Preserve new file structure (overlay diff)",
     },
+    "label_matching": {
+        "ru": "Сопоставление:",
+        "en": "Matching:",
+    },
+    "warn_oversized_group": {
+        "ru": "Для некоторых групп объектов точный (оптимальный) подбор пар "
+        "пришлось заменить на приближённый из-за большого размера группы:"
+        "\n\n{groups}",
+        "en": "Exact (optimal) pairing had to fall back to an approximate "
+        "match for some entity groups because of their size:\n\n{groups}",
+    },
+    "warn_oversized_group_item": {
+        "ru": "- {dxftype} [{layer}]: {size} объектов в одной связной группе",
+        "en": "- {dxftype} [{layer}]: {size} entities in one connected group",
+    },
+    "warn_unbounded_group": {
+        "ru": "Для некоторых групп объектов ограничение на расстояние перемещения "
+        "отключено, поэтому все пары старых/новых объектов были перебраны "
+        "полностью - это может быть медленно и требовать много памяти:"
+        "\n\n{groups}",
+        "en": "Some entity groups had no effective move-distance cutoff, so "
+        "every old/new pair had to be examined in full - this can be slow "
+        "and memory-heavy:\n\n{groups}",
+    },
+    "warn_unbounded_group_item": {
+        "ru": "- {dxftype} [{layer}]: {old}x{new} пар",
+        "en": "- {dxftype} [{layer}]: {old}x{new} pairs",
+    },
     "version_dialog_title": {
         "ru": "Версия файла",
         "en": "File version",
@@ -116,6 +144,18 @@ TRANSLATIONS: dict[str, dict[str, str]] = {
         "en": "Pick the version your CAD application actually supports (e.g. "
         "AutoCAD 2013-2017 all use the R2013 format and cannot open a "
         "newer one).",
+    },
+    "export_dialog_title": {
+        "ru": "Экспорт результата сравнения",
+        "en": "Export diff result",
+    },
+    "export_dialog_path_label": {
+        "ru": "Файл:",
+        "en": "File:",
+    },
+    "msg_export_path_required": {
+        "ru": "Укажите путь к файлу.",
+        "en": "Please specify a file path.",
     },
     "btn_ok": {"ru": "ОК", "en": "OK"},
     "btn_cancel": {"ru": "Отмена", "en": "Cancel"},

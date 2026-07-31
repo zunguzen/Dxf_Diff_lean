@@ -54,6 +54,7 @@ class DxfDiffApp:
         self.include_paperspace_var = tk.BooleanVar(value=False)
         self.explode_blocks_var = tk.BooleanVar(value=False)
         self.overlay_var = tk.BooleanVar(value=False)
+        self.matching_var = tk.StringVar(value="optimal")
         self.status_var = tk.StringVar(value=self.t("status_initial"))
 
         self.visibility = {status: tk.BooleanVar(value=True) for status in STATUS_STYLE}
@@ -102,6 +103,7 @@ class DxfDiffApp:
         self.paperspace_cb.config(text=self.t("label_include_paperspace"))
         self.explode_blocks_cb.config(text=self.t("label_explode_blocks"))
         self.overlay_cb.config(text=self.t("label_overlay"))
+        self.matching_label.config(text=self.t("label_matching"))
         self.legend_frame.config(text=self.t("legend_title"))
         for status, cb in self.legend_checkbuttons.items():
             cb.config(text=self.t(f"status_{status}"))
@@ -194,7 +196,18 @@ class DxfDiffApp:
         self.overlay_cb = ttk.Checkbutton(
             top, text=self.t("label_overlay"), variable=self.overlay_var
         )
-        self.overlay_cb.grid(row=3, column=0, columnspan=5, sticky="w", pady=(4, 0))
+        self.overlay_cb.grid(row=3, column=0, columnspan=3, sticky="w", pady=(4, 0))
+
+        self.matching_label = ttk.Label(top, text=self.t("label_matching"))
+        self.matching_label.grid(row=3, column=3, sticky="e", padx=(16, 4), pady=(4, 0))
+        self.matching_combo = ttk.Combobox(
+            top,
+            textvariable=self.matching_var,
+            values=["optimal", "greedy", "none"],
+            state="readonly",
+            width=10,
+        )
+        self.matching_combo.grid(row=3, column=4, sticky="w", pady=(4, 0))
 
         self.progress = ttk.Progressbar(top, mode="indeterminate")
         self.progress.grid(row=4, column=0, columnspan=5, sticky="we", pady=(6, 0))
@@ -309,6 +322,7 @@ class DxfDiffApp:
                 self.include_paperspace_var.get(),
                 self.explode_blocks_var.get(),
                 self.overlay_var.get(),
+                self.matching_var.get(),
             ),
             daemon=True,
         )
@@ -339,7 +353,7 @@ class DxfDiffApp:
         self.root.after(0, self.status_var.set, text)
 
     def _compare_worker(
-        self, old_path, new_path, precision, include_paperspace, explode_blocks, overlay
+        self, old_path, new_path, precision, include_paperspace, explode_blocks, overlay, matching
     ):
         try:
             old_doc = load_document(old_path, on_progress=self._report_progress)
@@ -351,6 +365,7 @@ class DxfDiffApp:
                 precision=precision,
                 include_paperspace=include_paperspace,
                 explode_blocks=explode_blocks,
+                matching=matching,
             )
             self._report_progress("building")
             target_doc = build_diff_document(
@@ -393,6 +408,30 @@ class DxfDiffApp:
         if warning is not None:
             kind, kwargs = warning
             messagebox.showwarning("dxfdiff", self.t(f"warn_{kind}", **kwargs))
+
+        if result.oversized_groups:
+            groups_text = "\n".join(
+                self.t("warn_oversized_group_item", dxftype=dxftype, layer=layer, size=size)
+                for dxftype, layer, size in result.oversized_groups
+            )
+            messagebox.showwarning(
+                "dxfdiff", self.t("warn_oversized_group", groups=groups_text)
+            )
+
+        if result.unbounded_groups:
+            groups_text = "\n".join(
+                self.t(
+                    "warn_unbounded_group_item",
+                    dxftype=dxftype,
+                    layer=layer,
+                    old=old_count,
+                    new=new_count,
+                )
+                for dxftype, layer, old_count, new_count in result.unbounded_groups
+            )
+            messagebox.showwarning(
+                "dxfdiff", self.t("warn_unbounded_group", groups=groups_text)
+            )
 
         audit_errors = getattr(target_doc, "dxfdiff_audit_errors", [])
         if audit_errors:
@@ -449,19 +488,14 @@ class DxfDiffApp:
         if self.target_doc is None:
             messagebox.showinfo("dxfdiff", self.t("msg_run_compare_first"))
             return
-        path = filedialog.asksaveasfilename(
-            defaultextension=".dxf",
-            filetypes=[(self.t("filetype_dxf"), "*.dxf"), (self.t("filetype_dwg"), "*.dwg")],
-        )
-        if not path:
-            return
 
         from ezdxf.lldxf.const import acad_release
 
         default_version = acad_release.get(self.target_doc.dxfversion)
-        version = self._ask_dxf_version(default=default_version)
-        if version is None:
+        result = self._ask_export_options(default_version=default_version)
+        if result is None:
             return
+        path, version = result
 
         try:
             save_document(self.target_doc, path, version=version)
@@ -470,20 +504,46 @@ class DxfDiffApp:
             return
         self.status_var.set(self.t("msg_saved_diff", path=path))
 
-    def _ask_dxf_version(self, default: Optional[str] = None) -> Optional[str]:
-        """Modal dialog letting the user pick the DXF/DWG format
-        version to save as. Returns the chosen version, or None if the
-        dialog was cancelled."""
+    def _ask_export_options(self, default_version: Optional[str] = None):
+        """Single combined dialog for exporting the diff: file path
+        (with a Browse... button that opens the native Save As dialog)
+        and the DXF/DWG format version, together in one window.
+        Returns (path, version), or None if cancelled."""
         dialog = tk.Toplevel(self.root)
-        dialog.title(self.t("version_dialog_title"))
+        dialog.title(self.t("export_dialog_title"))
         dialog.transient(self.root)
         dialog.resizable(False, False)
 
         frame = ttk.Frame(dialog, padding=12)
         frame.pack(fill=tk.BOTH, expand=True)
 
-        ttk.Label(frame, text=self.t("version_dialog_label")).pack(anchor="w")
-        version_var = tk.StringVar(value=default or SUPPORTED_DXF_VERSIONS[-1])
+        ttk.Label(frame, text=self.t("export_dialog_path_label")).grid(
+            row=0, column=0, columnspan=3, sticky="w"
+        )
+        new_path = self.new_var.get().strip()
+        suggested = Path(new_path).with_name(Path(new_path).stem + "_diff.dxf") if new_path else Path("diff.dxf")
+        path_var = tk.StringVar(value=str(suggested))
+        path_entry = ttk.Entry(frame, textvariable=path_var, width=44)
+        path_entry.grid(row=1, column=0, columnspan=2, sticky="we", pady=(2, 10))
+
+        def browse():
+            chosen = filedialog.asksaveasfilename(
+                parent=dialog,
+                defaultextension=".dxf",
+                initialfile=path_var.get() or None,
+                filetypes=[(self.t("filetype_dxf"), "*.dxf"), (self.t("filetype_dwg"), "*.dwg")],
+            )
+            if chosen:
+                path_var.set(chosen)
+
+        ttk.Button(frame, text=self.t("btn_browse"), command=browse).grid(
+            row=1, column=2, padx=(4, 0), pady=(2, 10)
+        )
+
+        ttk.Label(frame, text=self.t("version_dialog_label")).grid(
+            row=2, column=0, columnspan=3, sticky="w"
+        )
+        version_var = tk.StringVar(value=default_version or SUPPORTED_DXF_VERSIONS[-1])
         combo = ttk.Combobox(
             frame,
             textvariable=version_var,
@@ -491,15 +551,22 @@ class DxfDiffApp:
             state="readonly",
             width=12,
         )
-        combo.pack(anchor="w", pady=(4, 8))
+        combo.grid(row=3, column=0, sticky="w", pady=(2, 4))
 
         ttk.Label(
-            frame, text=self.t("version_dialog_hint"), wraplength=320, foreground="#666"
-        ).pack(anchor="w", pady=(0, 12))
+            frame, text=self.t("version_dialog_hint"), wraplength=360, foreground="#666"
+        ).grid(row=4, column=0, columnspan=3, sticky="w", pady=(0, 12))
 
-        result = {"version": None}
+        result = {"path": None, "version": None}
 
         def on_ok():
+            path = path_var.get().strip()
+            if not path:
+                messagebox.showwarning(
+                    self.t("export_dialog_title"), self.t("msg_export_path_required"), parent=dialog
+                )
+                return
+            result["path"] = path
             result["version"] = version_var.get()
             dialog.destroy()
 
@@ -507,11 +574,13 @@ class DxfDiffApp:
             dialog.destroy()
 
         btn_row = ttk.Frame(frame)
-        btn_row.pack(fill=tk.X)
+        btn_row.grid(row=5, column=0, columnspan=3, sticky="e")
         ttk.Button(btn_row, text=self.t("btn_cancel"), command=on_cancel).pack(
             side=tk.RIGHT, padx=(4, 0)
         )
         ttk.Button(btn_row, text=self.t("btn_ok"), command=on_ok).pack(side=tk.RIGHT)
+
+        frame.columnconfigure(1, weight=1)
 
         dialog.protocol("WM_DELETE_WINDOW", on_cancel)
         dialog.bind("<Return>", lambda _e: on_ok())
@@ -523,9 +592,13 @@ class DxfDiffApp:
         dialog.geometry(f"+{max(x, 0)}+{max(y, 0)}")
 
         dialog.grab_set()
-        combo.focus_set()
+        path_entry.focus_set()
+        path_entry.icursor(tk.END)
         self.root.wait_window(dialog)
-        return result["version"]
+
+        if result["path"] is None:
+            return None
+        return result["path"], result["version"]
 
     def export_image(self):
         if self.target_doc is None:

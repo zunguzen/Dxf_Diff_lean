@@ -14,9 +14,9 @@ and matplotlib for rendering.
    signature (type, layer, geometry, text content) that ignores
    volatile bookkeeping fields like DXF handles.
 2. Entities with a matching signature in both files are **unchanged**.
-3. Leftover entities are grouped by type+layer and greedily paired by
-   nearest centroid distance to detect **modified** entities (moved,
-   resized, retexted, etc).
+3. Leftover entities are grouped by type+layer and paired by centroid
+   distance to detect **modified** entities (moved, resized, retexted,
+   etc) - see "Matching mode" below for how pairs are chosen.
 4. Anything still unpaired is **removed** (old file only) or **added**
    (new file only).
 
@@ -102,8 +102,11 @@ need to repair itself.
 ### File version
 
 Pick the DXF/DWG format version to save `-o/--output` as with
-`--dxf-version` (CLI) or the version picker dialog shown before saving
-in the GUI ("Export Diff File..."). This matters because CAD
+`--dxf-version` (CLI) or, in the GUI, from the "Export Diff File..."
+dialog itself - it combines the file path (with a Browse... button for
+the native Save As dialog) and the format version dropdown in one
+window, defaulting to a suggested filename and the diff document's own
+version. This matters because CAD
 applications can only open files up to their own format generation -
 e.g. AutoCAD 2013 through 2017 all use the "R2013" format and cannot
 open a file saved in a newer one at all. If you don't pick one, a
@@ -187,7 +190,11 @@ Key options (`dxfdiff compare -h` for the full list):
 - `--png FILE.png` / `--svg FILE.svg` - render an image
 - `--precision N` - decimal places used to compare coordinates (default 4)
 - `--max-move-distance D` - cap how far an entity can move and still count as "modified" instead of separate removed+added (default: auto, 10% of the drawing's bounding-box diagonal)
+- `--matching {optimal,greedy,none}` - how leftover entities are paired as "modified" (default `optimal`; `none` skips pairing entirely and is much cheaper if you only need removed/added) - see "Matching mode" below
+- `--optimal-match-limit N` - per-component entity count above which `--matching optimal` falls back to greedy for just that component (default 500) - see "Matching mode" below
 - `--layers L1,L2` / `--ignore-layers L1,L2` - restrict the comparison to specific layers
+- `--types T1,T2` / `--ignore-types T1,T2` - restrict the comparison to (or exclude) specific
+  DXF entity types (e.g. `--ignore-types HATCH,DIMENSION` to skip entity types you don't need diffed at all)
 - `--include-paperspace` - also diff paperspace layouts (modelspace only by default)
 - `--explode-blocks` - compare each block reference's (`INSERT`) actual geometry instead
   of treating it as one atomic entity - see "Block references" below
@@ -210,13 +217,15 @@ The GUI lets you browse for the two files (`.dxf` or `.dwg`), adjust
 precision, optionally include paperspace layouts / explode blocks /
 preserve the new file's full structure (overlay mode - see "Export
 modes" above; also applies to the live preview, not just export),
+pick a matching mode (optimal/greedy/none - see "Matching mode" below),
 run the comparison on a background thread with a progress bar and
 staged status text (reading files, converting DWG, comparing,
 rendering), pan/zoom the rendered diff, toggle visibility per diff
 category, browse the list of individual changes, and export the result
-as DXF, DWG or an image. Exporting as DXF/DWG shows a version-picker
-dialog first (see "File version" above) so you can match your CAD
-application's format generation. The UI stays responsive throughout
+as DXF, DWG or an image. Exporting as DXF/DWG opens a single dialog
+combining the file path and format version (see "File version" above)
+so you can match your CAD application's format generation. The UI
+stays responsive throughout
 since the file loading/conversion, diffing and DXF rendering all
 happen off the main thread. Starting a new comparison always clears
 the previous drawing/results first, so nothing from an earlier run
@@ -242,6 +251,67 @@ drawings that make heavy use of blocks, and because block references
 are frequently intentionally atomic (e.g. furniture placed as blocks
 that shouldn't be diffed vertex-by-vertex) - turn it on when you
 specifically need to see inside block definitions.
+
+### Matching mode
+
+Once exact-signature matching removes everything unchanged, each
+(type, layer) group of leftover entities still needs its old entries
+paired up with its new entries to detect "modified" (as opposed to a
+separate removed+added). Three strategies are available via
+`--matching` (CLI) or the "Matching" dropdown (GUI):
+
+- **`optimal` (default)** - finds the pairing with the smallest total
+  centroid displacement across the whole group (the Hungarian/
+  Kuhn-Munkres algorithm, via `scipy.optimize.linear_sum_assignment`).
+  This matters on dense/repetitive drawings - a grid of identical
+  bolt-holes, a repeated rebar pattern - where a cheaper heuristic can
+  commit to a single close pair early and get stuck pairing everything
+  else worse than necessary. For example, two entities that both moved
+  up by 0.9 in lockstep: a cheapest-edge-first heuristic can end up
+  pairing them "crossed" (one long, one short move, total 2.0) instead
+  of the obviously-intended "both shifted up" (0.9 + 0.9 = 1.8 total) -
+  `optimal` always finds the latter.
+- **`greedy`** - the original heuristic: every candidate pair under
+  `--max-move-distance` is sorted by distance ascending, then claimed
+  cheapest-first. Kept for A/B comparison or as a workaround if a
+  regression is ever suspected in the optimal path.
+- **`none`** - skips pairing entirely: every leftover entity is
+  reported straight as removed/added, and "modified" is always empty.
+  Use this when you only care about additions/removals, not
+  moves/edits - it's by far the cheapest option, since it does no
+  candidate generation, no distance computation and no solving at all
+  (`--max-move-distance` is ignored and never even resolved).
+
+`--max-move-distance` means exactly the same thing in `optimal` and
+`greedy`: a hard, real-unit pre-filter on which pairs are even
+candidates. It is unaffected by the choice between those two.
+
+Candidate pairs (old leftover, new leftover, within `--max-move-distance`)
+are found with a KD-tree radius query (`scipy.spatial.cKDTree`) rather
+than checking every old/new pair - cost scales with how many pairs are
+actually nearby, not with `len(old) * len(new)`, which matters a lot on
+a large drawing with thousands of leftover entities on one layer. This
+applies to both `optimal` and `greedy` (`none` skips this step
+altogether). The one case this can't help is
+an explicit, unbounded `--max-move-distance` (`inf`, or a value so
+large it covers the whole drawing) - then every pair genuinely is a
+candidate and there's no way around examining all of them, so avoid
+disabling the cutoff on a large, entity-dense drawing. If a (type,
+layer) group is large enough for this to matter, dxfdiff prints a
+warning (console/JSON `unbounded_groups_warnings`/GUI popup) naming the
+group and its old x new pair count, rather than silently taking minutes
+and gigabytes.
+
+For performance, `optimal` first splits each group's *eligible* pairs
+(old leftover, new leftover, within `--max-move-distance` of each
+other) into independent connected components - solving each separately
+is mathematically identical to solving the whole group at once, since
+no eligible pair ever crosses two components. Only a single component
+larger than `--optimal-match-limit` (default 500) falls back to greedy
+for just that component, printing/reporting a warning naming the
+affected group - the vast majority of real drawings never come close
+to that threshold since exact-signature matching already removes
+everything unchanged first.
 
 ### Language
 
@@ -310,7 +380,9 @@ lopsided diff means large chunks of a file didn't load at all.
   "Explode blocks" is enabled (see "Block references" above).
 - Complex entities without a dedicated geometric extractor (e.g.
   `HATCH`, `DIMENSION`) fall back to a bounding-box signature, which is
-  coarser than a full geometric comparison.
+  coarser than a full geometric comparison. Use `--ignore-types
+  HATCH,DIMENSION` to skip these entirely if you don't need them
+  diffed at all.
 - `.dwg` files are converted to/from DXF via the external ODA File
   Converter process, which adds a small delay per file and must be
   installed separately (see "DWG support" above).

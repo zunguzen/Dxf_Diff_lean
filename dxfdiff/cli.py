@@ -18,10 +18,16 @@ from pathlib import Path
 import ezdxf
 
 from . import __version__
-from .core import diff_documents
+from .core import DEFAULT_OPTIMAL_MATCH_LIMIT, diff_documents
 from .io_utils import SUPPORTED_DXF_VERSIONS, UnsupportedFileFormat, load_document, save_document
 from .render import build_diff_document, render_to_file
-from .report import format_text_report, lopsided_warning_text, to_dict
+from .report import (
+    format_text_report,
+    lopsided_warning_text,
+    oversized_groups_text,
+    to_dict,
+    unbounded_groups_text,
+)
 
 
 def _split_csv(value):
@@ -92,9 +98,42 @@ def build_parser() -> argparse.ArgumentParser:
         "instead of separate 'removed'+'added' (default: auto, "
         "10%% of the drawing's bounding-box diagonal)",
     )
+    compare.add_argument(
+        "--matching",
+        choices=["greedy", "optimal", "none"],
+        default="optimal",
+        help="How leftover entities of the same type+layer are paired up as "
+        "'modified': 'optimal' (default) finds the globally minimum-cost "
+        "pairing (Hungarian algorithm); 'greedy' reproduces the original "
+        "cheapest-edge-first heuristic, for A/B comparison or a regression "
+        "workaround; 'none' skips pairing entirely, so every leftover is "
+        "reported as removed/added and nothing is ever 'modified' - much "
+        "cheaper if you only care about additions/removals, not moves/edits",
+    )
+    compare.add_argument(
+        "--optimal-match-limit",
+        type=int,
+        default=DEFAULT_OPTIMAL_MATCH_LIMIT,
+        help=f"With --matching optimal, per-component entity count above which "
+        f"dxfdiff falls back to greedy matching for just that component instead "
+        f"of solving it exactly (default: {DEFAULT_OPTIMAL_MATCH_LIMIT}); a "
+        f"warning naming the affected group is printed/reported when this "
+        f"triggers",
+    )
     compare.add_argument("--layers", type=str, help="Comma-separated list of layers to include")
     compare.add_argument(
         "--ignore-layers", type=str, help="Comma-separated list of layers to exclude"
+    )
+    compare.add_argument(
+        "--types",
+        type=str,
+        help="Comma-separated list of DXF entity types to include (e.g. LINE,CIRCLE)",
+    )
+    compare.add_argument(
+        "--ignore-types",
+        type=str,
+        help="Comma-separated list of DXF entity types to exclude (e.g. HATCH,DIMENSION) - "
+        "useful to skip entity types you don't need diffed at all",
     )
     compare.add_argument(
         "--include-paperspace", action="store_true", help="Also diff paperspace layouts"
@@ -161,6 +200,8 @@ def run_compare(args) -> int:
 
     layers = _split_csv(args.layers)
     ignore_layers = _split_csv(args.ignore_layers)
+    entity_types = _split_csv(args.types)
+    ignore_entity_types = _split_csv(args.ignore_types)
 
     result = diff_documents(
         old_doc,
@@ -169,12 +210,20 @@ def run_compare(args) -> int:
         max_move_distance=args.max_move_distance,
         layers=layers,
         ignore_layers=ignore_layers,
+        entity_types=entity_types,
+        ignore_entity_types=ignore_entity_types,
         include_paperspace=args.include_paperspace,
         explode_blocks=args.explode_blocks,
+        matching=args.matching,
+        optimal_match_limit=args.optimal_match_limit,
     )
 
     warning_text = lopsided_warning_text(result)
     if warning_text:
+        print(f"warning: {warning_text}", file=sys.stderr)
+    for warning_text in oversized_groups_text(result):
+        print(f"warning: {warning_text}", file=sys.stderr)
+    for warning_text in unbounded_groups_text(result):
         print(f"warning: {warning_text}", file=sys.stderr)
 
     if not args.quiet:
