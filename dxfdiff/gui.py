@@ -203,7 +203,7 @@ class DxfDiffApp:
         self.matching_combo = ttk.Combobox(
             top,
             textvariable=self.matching_var,
-            values=["optimal", "greedy"],
+            values=["optimal", "greedy", "none"],
             state="readonly",
             width=10,
         )

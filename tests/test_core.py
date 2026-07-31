@@ -492,6 +492,45 @@ def test_optimal_matching_matches_greedy_on_simple_fixtures():
     }
 
 
+def test_matching_none_reports_leftovers_as_removed_and_added_not_modified():
+    old, new = _lockstep_shift_docs()
+
+    result = diff_documents(old, new, matching="none", max_move_distance=100)
+
+    assert result.counts() == {"unchanged": 0, "removed": 2, "added": 2, "modified": 0}
+
+
+def test_matching_none_still_detects_unchanged_entities():
+    # exact-signature matching happens before the matching-mode branch,
+    # so it's unaffected by matching="none".
+    old, old_msp = _doc()
+    new, new_msp = _doc()
+    old_msp.add_line((0, 0), (10, 0))
+    new_msp.add_line((0, 0), (10, 0))
+    old_msp.add_circle((5, 5), 1)  # only in old -> removed
+    new_msp.add_circle((5, 5.05), 1)  # only in new -> added (not paired as modified)
+
+    result = diff_documents(old, new, matching="none")
+
+    assert result.counts() == {"unchanged": 1, "removed": 1, "added": 1, "modified": 0}
+
+
+def test_matching_none_never_triggers_oversized_or_unbounded_warnings():
+    old, old_msp = _doc()
+    new, new_msp = _doc()
+    for i in range(400):
+        old_msp.add_circle((i, 0), 0.1, dxfattribs={"layer": "GRID"})
+        new_msp.add_circle((i, 1), 0.1, dxfattribs={"layer": "GRID"})
+
+    result = diff_documents(
+        old, new, matching="none", max_move_distance=math.inf, optimal_match_limit=1
+    )
+
+    assert result.oversized_groups == []
+    assert result.unbounded_groups == []
+    assert result.counts() == {"unchanged": 0, "removed": 400, "added": 400, "modified": 0}
+
+
 def test_oversized_component_falls_back_to_greedy_with_warning():
     # All old/new circles mutually within max_move_distance of each other,
     # so the whole group forms a single connected component in the

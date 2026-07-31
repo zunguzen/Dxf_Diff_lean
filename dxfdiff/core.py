@@ -500,8 +500,14 @@ def _match_modified(
     for a component that exceeds optimal_match_limit, see
     _match_group_optimal). matching="greedy" reproduces the original
     behavior: candidates sorted by distance ascending, claimed
-    cheapest-first.
+    cheapest-first. matching="none" skips pairing entirely - every
+    leftover is reported as removed/added, nothing is ever "modified".
+    This is the cheapest option by far: no per-group candidate
+    generation, no distance computation, no solving at all.
     """
+    if matching == "none":
+        return [], list(remaining_old), list(remaining_new), [], []
+
     groups_old = defaultdict(list)
     for e in remaining_old:
         groups_old[(e.dxftype(), e.dxf.layer)].append(e)
@@ -574,10 +580,14 @@ def diff_entities(
     matching selects how leftover entities within a (type, layer) group
     are paired up as "modified": "optimal" (default) finds the globally
     minimum-cost pairing (Hungarian algorithm); "greedy" reproduces the
-    original cheapest-edge-first heuristic. optimal_match_limit caps how
-    large a single connected component of candidate pairs may be before
-    falling back to greedy for just that component (see
-    DiffResult.oversized_groups).
+    original cheapest-edge-first heuristic; "none" skips pairing
+    entirely - every leftover is reported as removed/added and nothing
+    is ever "modified", which is much cheaper if that distinction isn't
+    needed (no candidate generation, no distance computation, no
+    solving; max_move_distance is also never resolved/used).
+    optimal_match_limit caps how large a single connected component of
+    candidate pairs may be before falling back to greedy for just that
+    component (see DiffResult.oversized_groups).
     """
     old_by_sig = defaultdict(list)
     for e in old_entities:
@@ -600,7 +610,7 @@ def diff_entities(
         remaining_old.extend(olds[n:])
         remaining_new.extend(news[n:])
 
-    if max_move_distance is None:
+    if matching != "none" and max_move_distance is None:
         diag = _drawing_diagonal(list(old_entities) + list(new_entities))
         if diag:
             max_move_distance = diag * AUTO_MATCH_RATIO

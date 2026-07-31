@@ -190,7 +190,7 @@ Key options (`dxfdiff compare -h` for the full list):
 - `--png FILE.png` / `--svg FILE.svg` - render an image
 - `--precision N` - decimal places used to compare coordinates (default 4)
 - `--max-move-distance D` - cap how far an entity can move and still count as "modified" instead of separate removed+added (default: auto, 10% of the drawing's bounding-box diagonal)
-- `--matching {optimal,greedy}` - how leftover entities are paired as "modified" (default `optimal`) - see "Matching mode" below
+- `--matching {optimal,greedy,none}` - how leftover entities are paired as "modified" (default `optimal`; `none` skips pairing entirely and is much cheaper if you only need removed/added) - see "Matching mode" below
 - `--optimal-match-limit N` - per-component entity count above which `--matching optimal` falls back to greedy for just that component (default 500) - see "Matching mode" below
 - `--layers L1,L2` / `--ignore-layers L1,L2` - restrict the comparison to specific layers
 - `--types T1,T2` / `--ignore-types T1,T2` - restrict the comparison to (or exclude) specific
@@ -217,7 +217,7 @@ The GUI lets you browse for the two files (`.dxf` or `.dwg`), adjust
 precision, optionally include paperspace layouts / explode blocks /
 preserve the new file's full structure (overlay mode - see "Export
 modes" above; also applies to the live preview, not just export),
-pick a matching mode (optimal/greedy - see "Matching mode" below),
+pick a matching mode (optimal/greedy/none - see "Matching mode" below),
 run the comparison on a background thread with a progress bar and
 staged status text (reading files, converting DWG, comparing,
 rendering), pan/zoom the rendered diff, toggle visibility per diff
@@ -257,7 +257,7 @@ specifically need to see inside block definitions.
 Once exact-signature matching removes everything unchanged, each
 (type, layer) group of leftover entities still needs its old entries
 paired up with its new entries to detect "modified" (as opposed to a
-separate removed+added). Two strategies are available via
+separate removed+added). Three strategies are available via
 `--matching` (CLI) or the "Matching" dropdown (GUI):
 
 - **`optimal` (default)** - finds the pairing with the smallest total
@@ -275,17 +275,24 @@ separate removed+added). Two strategies are available via
   `--max-move-distance` is sorted by distance ascending, then claimed
   cheapest-first. Kept for A/B comparison or as a workaround if a
   regression is ever suspected in the optimal path.
+- **`none`** - skips pairing entirely: every leftover entity is
+  reported straight as removed/added, and "modified" is always empty.
+  Use this when you only care about additions/removals, not
+  moves/edits - it's by far the cheapest option, since it does no
+  candidate generation, no distance computation and no solving at all
+  (`--max-move-distance` is ignored and never even resolved).
 
-`--max-move-distance` means exactly the same thing in both modes: a
-hard, real-unit pre-filter on which pairs are even candidates. It is
-unaffected by the choice of matching strategy.
+`--max-move-distance` means exactly the same thing in `optimal` and
+`greedy`: a hard, real-unit pre-filter on which pairs are even
+candidates. It is unaffected by the choice between those two.
 
 Candidate pairs (old leftover, new leftover, within `--max-move-distance`)
 are found with a KD-tree radius query (`scipy.spatial.cKDTree`) rather
 than checking every old/new pair - cost scales with how many pairs are
 actually nearby, not with `len(old) * len(new)`, which matters a lot on
 a large drawing with thousands of leftover entities on one layer. This
-applies to both `optimal` and `greedy`. The one case this can't help is
+applies to both `optimal` and `greedy` (`none` skips this step
+altogether). The one case this can't help is
 an explicit, unbounded `--max-move-distance` (`inf`, or a value so
 large it covers the whole drawing) - then every pair genuinely is a
 candidate and there's no way around examining all of them, so avoid

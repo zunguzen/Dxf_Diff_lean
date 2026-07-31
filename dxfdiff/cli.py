@@ -100,13 +100,15 @@ def build_parser() -> argparse.ArgumentParser:
     )
     compare.add_argument(
         "--matching",
-        choices=["greedy", "optimal"],
+        choices=["greedy", "optimal", "none"],
         default="optimal",
         help="How leftover entities of the same type+layer are paired up as "
         "'modified': 'optimal' (default) finds the globally minimum-cost "
         "pairing (Hungarian algorithm); 'greedy' reproduces the original "
         "cheapest-edge-first heuristic, for A/B comparison or a regression "
-        "workaround",
+        "workaround; 'none' skips pairing entirely, so every leftover is "
+        "reported as removed/added and nothing is ever 'modified' - much "
+        "cheaper if you only care about additions/removals, not moves/edits",
     )
     compare.add_argument(
         "--optimal-match-limit",
