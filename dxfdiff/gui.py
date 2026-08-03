@@ -18,7 +18,7 @@ from pathlib import Path
 from tkinter import filedialog, messagebox, ttk
 from typing import Optional
 
-from . import i18n
+from . import __version__, i18n
 from .core import DiffResult, describe_entity, diff_documents, modification_summary
 from .io_utils import SUPPORTED_DXF_VERSIONS, load_document, save_document
 from .render import STATUS_STYLE, build_diff_document, render_to_axes, status_layer_filter
@@ -35,6 +35,10 @@ ACI_TO_HEX = {
     9: "#808080",
     30: "#FF8000",
 }
+
+# Kept in sync with the copyright line in LICENSE - update both together.
+_COPYRIGHT_YEAR = 2026
+_COPYRIGHT_AUTHOR = "Nikolay Smolin"
 
 
 def _aci_hex(code: int) -> str:
@@ -618,7 +622,13 @@ class DxfDiffApp:
         self.status_var.set(self.t("msg_saved_image", path=path))
 
     def _show_about(self):
-        messagebox.showinfo(self.t("about_title"), self.t("about_text"))
+        text = self.t(
+            "about_text",
+            version=__version__,
+            year=_COPYRIGHT_YEAR,
+            author=_COPYRIGHT_AUTHOR,
+        )
+        messagebox.showinfo(self.t("about_title"), text)
 
 
 def launch(old_path: Optional[Path] = None, new_path: Optional[Path] = None):

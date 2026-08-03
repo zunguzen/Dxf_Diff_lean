@@ -25,6 +25,17 @@ def test_all_translations_have_ru_and_en():
         assert set(entry) == {"ru", "en"}, key
 
 
+def test_about_text_includes_version_copyright_and_license():
+    for lang in ("ru", "en"):
+        text = i18n.translate(
+            "about_text", lang, version="0.1.0", year=2026, author="Nikolay Smolin"
+        )
+        assert "0.1.0" in text
+        assert "2026" in text
+        assert "Nikolay Smolin" in text
+        assert "MIT" in text
+
+
 def test_language_roundtrip_persists_to_disk(tmp_path, monkeypatch):
     monkeypatch.setenv("XDG_CONFIG_HOME", str(tmp_path))
     monkeypatch.delenv("APPDATA", raising=False)

@@ -195,16 +195,18 @@ TRANSLATIONS: dict[str, dict[str, str]] = {
     "about_title": {"ru": "О программе dxfdiff", "en": "About dxfdiff"},
     "about_text": {
         "ru": (
-            "dxfdiff — визуальное сравнение чертежей DXF/DWG\n"
-            "Использует ezdxf и matplotlib.\n\n"
+            "dxfdiff {version} — визуальное сравнение чертежей DXF/DWG\n"
+            "Использует ezdxf, matplotlib и scipy.\n\n"
             "Цвета: серый — без изменений, красный — удалено, зелёный — добавлено, "
-            "оранжевый — изменено (было), голубой — изменено (стало)."
+            "оранжевый — изменено (было), голубой — изменено (стало).\n\n"
+            "© {year} {author}. Лицензия MIT."
         ),
         "en": (
-            "dxfdiff - graphical diff for DXF/DWG drawings\n"
-            "Built with ezdxf and matplotlib.\n\n"
+            "dxfdiff {version} - graphical diff for DXF/DWG drawings\n"
+            "Built with ezdxf, matplotlib and scipy.\n\n"
             "Colors: gray=unchanged, red=removed, green=added, "
-            "orange=modified(old), cyan=modified(new)."
+            "orange=modified(old), cyan=modified(new).\n\n"
+            "© {year} {author}. MIT License."
         ),
     },
     "filetype_dxfdwg": {"ru": "Файлы DXF/DWG", "en": "DXF/DWG files"},

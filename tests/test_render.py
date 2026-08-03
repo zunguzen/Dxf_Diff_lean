@@ -498,3 +498,64 @@ def test_build_diff_document_exposes_audit_errors_attribute():
         target = build_diff_document(result, old, new, overlay=overlay)
         assert hasattr(target, "dxfdiff_audit_errors")
         assert target.dxfdiff_audit_errors == []  # clean synthetic fixtures, nothing to report
+
+
+def test_empty_category_layers_are_not_created():
+    # only "removed" and "unchanged" occur - no added, no modified
+    old = ezdxf.new("R2010")
+    old_msp = old.modelspace()
+    old_msp.add_line((0, 0), (10, 0))
+    old_msp.add_circle((5, 5), 2)
+
+    new = ezdxf.new("R2010")
+    new.modelspace().add_line((0, 0), (10, 0))
+
+    result = diff_documents(old, new)
+    assert result.counts() == {"unchanged": 1, "removed": 1, "added": 0, "modified": 0}
+
+    target = build_diff_document(result, old, new)
+
+    layers = {layer.dxf.name for layer in target.layers}
+    assert {"DIFF_UNCHANGED", "DIFF_REMOVED"} <= layers
+    assert "DIFF_ADDED" not in layers
+    assert "DIFF_MODIFIED_OLD" not in layers
+    assert "DIFF_MODIFIED_NEW" not in layers
+
+
+def test_no_diff_layers_at_all_when_omitting_unchanged_and_nothing_else_differs():
+    old = ezdxf.new("R2010")
+    old.modelspace().add_line((0, 0), (10, 0))
+
+    new = ezdxf.new("R2010")
+    new.modelspace().add_line((0, 0), (10, 0))
+
+    result = diff_documents(old, new)
+    assert result.is_identical
+
+    target = build_diff_document(result, old, new, include_unchanged=False)
+
+    layers = {layer.dxf.name for layer in target.layers}
+    assert not layers & {
+        "DIFF_UNCHANGED",
+        "DIFF_REMOVED",
+        "DIFF_ADDED",
+        "DIFF_MODIFIED_OLD",
+        "DIFF_MODIFIED_NEW",
+    }
+
+
+def test_overlay_omits_diff_unchanged_and_diff_modified_layers_when_unused():
+    # the overlay fixtures have removed + added + unchanged, but nothing
+    # "modified", and overlay mode never highlights unchanged entities at
+    # all - so DIFF_UNCHANGED/DIFF_MODIFIED_OLD/DIFF_MODIFIED_NEW should
+    # never be created here, regardless of include_unchanged.
+    old, new = _overlay_fixtures()
+    result = diff_documents(old, new)
+
+    target = build_diff_document(result, old, new, overlay=True)
+
+    layers = {layer.dxf.name for layer in target.layers}
+    assert {"DIFF_REMOVED", "DIFF_ADDED"} <= layers
+    assert "DIFF_UNCHANGED" not in layers
+    assert "DIFF_MODIFIED_OLD" not in layers
+    assert "DIFF_MODIFIED_NEW" not in layers

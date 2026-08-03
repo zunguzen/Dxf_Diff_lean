@@ -37,6 +37,11 @@ Color legend:
 | Modified - old value | orange, dashed| `DIFF_MODIFIED_OLD`   |
 | Modified - new value | cyan          | `DIFF_MODIFIED_NEW`   |
 
+Only the layers a given comparison actually needs are created - e.g. if
+nothing was removed, `DIFF_REMOVED` simply doesn't exist in the output,
+rather than every export always carrying all 5 layers regardless of
+whether anything uses them.
+
 Unchanged geometry is copied from the **new** file (both copies are
 geometrically identical by definition, but this keeps the diff DXF
 consistent with the new drawing's current state/resources). Everything
@@ -393,3 +398,7 @@ lopsided diff means large chunks of a file didn't load at all.
 pip install -e ".[dev]"
 pytest
 ```
+
+## License
+
+MIT - see [LICENSE](LICENSE).

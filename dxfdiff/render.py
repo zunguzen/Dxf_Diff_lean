@@ -33,8 +33,13 @@ LEGEND = [
 ]
 
 
-def _ensure_layers(doc: Drawing) -> None:
-    for style in STATUS_STYLE.values():
+def _ensure_layers(doc: Drawing, statuses) -> None:
+    """Create (or restyle) only the DIFF_* layers actually needed for
+    this diff - a status with no entities at all (e.g. no "removed" in
+    this comparison) gets no layer, instead of every export always
+    carrying all 5 layers regardless of whether anything uses them."""
+    for status in statuses:
+        style = STATUS_STYLE[status]
         if style["layer"] in doc.layers:
             # Force the expected color/linetype even if the layer already
             # existed (relevant in overlay mode, where `doc` starts as a
@@ -252,7 +257,18 @@ def build_diff_document(
         version = dxfversion or new_doc.dxfversion
         target = _new_target_document(version)
 
-    _ensure_layers(target)
+    used_statuses = set()
+    if include_unchanged and not overlay and diff_result.unchanged:
+        used_statuses.add("unchanged")
+    if diff_result.removed:
+        used_statuses.add("removed")
+    if diff_result.added:
+        used_statuses.add("added")
+    if diff_result.modified:
+        used_statuses.add("modified_old")
+        used_statuses.add("modified_new")
+
+    _ensure_layers(target, used_statuses)
     msp = target.modelspace()
 
     importer_old = Importer(old_doc, target)
