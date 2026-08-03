@@ -1,5 +1,7 @@
 # dxfdiff
 
+[![CI](https://github.com/NCD-CPD/Dxf_Diff/actions/workflows/ci.yml/badge.svg)](https://github.com/NCD-CPD/Dxf_Diff/actions/workflows/ci.yml)
+
 Graphical diff tool for `.dxf` (and `.dwg`) drawings. Compares two files
 and highlights what changed, the same way a text/word diff highlights
 changed lines — except here the "lines" are geometric entities (lines,
