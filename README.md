@@ -398,3 +398,7 @@ lopsided diff means large chunks of a file didn't load at all.
 pip install -e ".[dev]"
 pytest
 ```
+
+## License
+
+MIT - see [LICENSE](LICENSE).
