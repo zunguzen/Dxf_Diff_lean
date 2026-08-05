@@ -1,7 +1,13 @@
 import ezdxf
 
 from dxfdiff.core import diff_documents
-from dxfdiff.render import build_diff_document, render_to_file, status_layer_filter
+from dxfdiff.render import (
+    build_diff_document,
+    hide_layers,
+    render_to_file,
+    status_layer_filter,
+    with_hidden_layers,
+)
 
 
 def _fixtures():
@@ -559,3 +565,59 @@ def test_overlay_omits_diff_unchanged_and_diff_modified_layers_when_unused():
     assert "DIFF_UNCHANGED" not in layers
     assert "DIFF_MODIFIED_OLD" not in layers
     assert "DIFF_MODIFIED_NEW" not in layers
+
+
+def test_hide_layers_turns_off_requested_diff_layers():
+    old, new = _fixtures()
+    result = diff_documents(old, new)
+    target = build_diff_document(result, old, new)
+
+    hide_layers(target, ["unchanged", "added"])
+
+    assert target.layers.get("DIFF_UNCHANGED").is_off()
+    assert target.layers.get("DIFF_ADDED").is_off()
+    assert not target.layers.get("DIFF_MODIFIED_OLD").is_off()
+    assert not target.layers.get("DIFF_MODIFIED_NEW").is_off()
+
+
+def test_hide_layers_entities_still_present_only_visibility_changes():
+    old, new = _fixtures()
+    result = diff_documents(old, new)
+    target = build_diff_document(result, old, new)
+
+    before = sum(1 for _ in target.modelspace())
+    hide_layers(target, ["unchanged", "added"])
+    after = sum(1 for _ in target.modelspace())
+
+    assert before == after  # nothing removed, only the layer flag changed
+
+
+def test_hide_layers_skips_status_with_no_layer_in_this_doc():
+    # this fixture has no "removed" entities, so DIFF_REMOVED was never
+    # created (see the empty-category-layers tests above) - must not raise
+    old, new = _fixtures()
+    result = diff_documents(old, new)
+    target = build_diff_document(result, old, new)
+
+    hide_layers(target, ["removed"])  # no exception
+
+
+def test_with_hidden_layers_does_not_mutate_the_original_document():
+    old, new = _fixtures()
+    result = diff_documents(old, new)
+    target = build_diff_document(result, old, new)
+
+    exported = with_hidden_layers(target, ["unchanged"])
+
+    assert exported.layers.get("DIFF_UNCHANGED").is_off()
+    assert not target.layers.get("DIFF_UNCHANGED").is_off()  # original untouched
+    assert exported is not target
+
+
+def test_with_hidden_layers_no_statuses_returns_same_document():
+    old, new = _fixtures()
+    result = diff_documents(old, new)
+    target = build_diff_document(result, old, new)
+
+    assert with_hidden_layers(target, []) is target
+    assert with_hidden_layers(target, None) is target

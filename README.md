@@ -207,6 +207,9 @@ Key options (`dxfdiff compare -h` for the full list):
   of treating it as one atomic entity - see "Block references" below
 - `--no-unchanged` - leave unchanged geometry out of the DXF/image output
 - `--hide LIST` - hide diff categories in the rendered image only (`unchanged,removed,added,modified_old,modified_new`)
+- `--hide-layers LIST` - turn off (not omit) the matching `DIFF_*` layer(s) by default in the
+  exported `-o`/`--output` DXF/DWG file - entities stay in the file, a CAD viewer can toggle the
+  layer back on; independent of `--hide`, which only affects the rendered image
 - `--json FILE.json` - machine-readable report (summary counts + per-entity descriptions)
 - `--fail-on-diff` - exit code 1 if the drawings differ (handy in CI)
 
@@ -231,8 +234,12 @@ rendering), pan/zoom the rendered diff, toggle visibility per diff
 category, browse the list of individual changes, and export the result
 as DXF, DWG or an image. Exporting as DXF/DWG opens a single dialog
 combining the file path and format version (see "File version" above)
-so you can match your CAD application's format generation. The UI
-stays responsive throughout
+so you can match your CAD application's format generation. Whatever
+categories are unchecked in the legend at export time are turned off
+(not omitted - still toggleable back on in a CAD viewer) on their
+`DIFF_*` layer in the exported DXF/DWG file too, same as they already
+are in the live preview and rendered image. The UI stays responsive
+throughout
 since the file loading/conversion, diffing and DXF rendering all
 happen off the main thread. Starting a new comparison always clears
 the previous drawing/results first, so nothing from an earlier run

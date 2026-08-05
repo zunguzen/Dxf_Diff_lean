@@ -156,6 +156,14 @@ def build_parser() -> argparse.ArgumentParser:
         help="Comma-separated diff categories to hide in the rendered image only: "
         "unchanged,removed,added,modified_old,modified_new",
     )
+    compare.add_argument(
+        "--hide-layers",
+        type=str,
+        help="Comma-separated diff categories whose DIFF_* layer is turned off by "
+        "default in the exported -o/--output DXF/DWG file, instead of visible - "
+        "entities stay in the file either way, a CAD viewer can toggle the layer "
+        "back on: unchanged,removed,added,modified_old,modified_new",
+    )
     compare.add_argument("--dpi", type=int, default=200, help="Raster export resolution")
     compare.add_argument("--bg", type=str, default="#FFFFFF", help="Background color of images")
     compare.add_argument("--json", type=Path, help="Write a machine-readable JSON report")
@@ -240,9 +248,13 @@ def run_compare(args) -> int:
         for audit_msg in getattr(target_doc, "dxfdiff_audit_errors", []):
             print(f"warning: unresolved DXF structure issue: {audit_msg}", file=sys.stderr)
         if args.output:
+            from .render import with_hidden_layers
+
+            hide_layer_categories = _split_csv(args.hide_layers)
+            export_doc = with_hidden_layers(target_doc, hide_layer_categories)
             try:
                 save_document(
-                    target_doc, args.output, on_progress=_progress, version=args.dxf_version
+                    export_doc, args.output, on_progress=_progress, version=args.dxf_version
                 )
             except (UnsupportedFileFormat, RuntimeError) as e:
                 print(f"error: {e}", file=sys.stderr)

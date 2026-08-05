@@ -501,8 +501,17 @@ class DxfDiffApp:
             return
         path, version = result
 
+        # Legend checkboxes the user unchecked in the live preview are also
+        # turned off (not omitted - still toggleable in a CAD viewer) in the
+        # exported file, on an independent copy so the preview/self.target_doc
+        # itself is never mutated.
+        from .render import with_hidden_layers
+
+        hidden = [status for status, var in self.visibility.items() if not var.get()]
+        export_doc = with_hidden_layers(self.target_doc, hidden)
+
         try:
-            save_document(self.target_doc, path, version=version)
+            save_document(export_doc, path, version=version)
         except Exception as exc:  # noqa: BLE001
             messagebox.showerror("dxfdiff", self.t("msg_export_failed", err=exc))
             return
