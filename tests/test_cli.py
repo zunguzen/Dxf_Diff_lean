@@ -56,6 +56,44 @@ def test_cli_compare_writes_outputs(tmp_path, capsys):
     assert "DXF diff summary" in captured.out
 
 
+def test_cli_hide_layers_turns_off_layer_in_output_but_not_png(tmp_path):
+    import numpy as np
+    from PIL import Image
+
+    old_path, new_path = _write_fixtures(tmp_path)
+
+    def _run(hide_layers_flag):
+        out_dxf = tmp_path / f"diff_{hide_layers_flag}.dxf"
+        out_png = tmp_path / f"diff_{hide_layers_flag}.png"
+        args = [
+            "compare",
+            str(old_path),
+            str(new_path),
+            "-o",
+            str(out_dxf),
+            "--png",
+            str(out_png),
+            "-q",
+        ]
+        if hide_layers_flag:
+            args += ["--hide-layers", "added"]
+        assert main(args) == 0
+        return out_dxf, out_png
+
+    plain_dxf, plain_png = _run(False)
+    hidden_dxf, hidden_png = _run(True)
+
+    assert not ezdxf.readfile(plain_dxf).layers.get("DIFF_ADDED").is_off()
+    assert ezdxf.readfile(hidden_dxf).layers.get("DIFF_ADDED").is_off()
+
+    # --hide-layers must not leak into the PNG - it only affects the
+    # exported DXF/DWG file, images are independently controlled by --hide
+    def _non_white(path):
+        return (np.array(Image.open(path).convert("L")) < 250).sum()
+
+    assert _non_white(plain_png) == _non_white(hidden_png)
+
+
 def test_cli_shorthand_without_subcommand(tmp_path):
     old_path, new_path = _write_fixtures(tmp_path)
     exit_code = main([str(old_path), str(new_path), "-q"])

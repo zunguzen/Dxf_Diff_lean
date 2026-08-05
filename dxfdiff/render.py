@@ -310,6 +310,32 @@ def audit_and_repair(doc: Drawing) -> list:
     return [err.message for err in auditor.errors]
 
 
+def hide_layers(doc: Drawing, hidden_statuses) -> None:
+    """Turn off (not delete) the DIFF_* layers for the given statuses,
+    in place. Entities stay in the file exactly as built - only the
+    layer's visibility flag changes, so any CAD viewer opens with them
+    hidden by default but can toggle them back on. A status whose
+    layer doesn't exist in this doc (e.g. an empty category - see
+    _ensure_layers) is silently skipped."""
+    for status in hidden_statuses:
+        style = STATUS_STYLE.get(status)
+        if style is None or style["layer"] not in doc.layers:
+            continue
+        doc.layers.get(style["layer"]).off()
+
+
+def with_hidden_layers(doc: Drawing, hidden_statuses) -> Drawing:
+    """Independent copy of `doc` with the given DIFF_* layers turned
+    off - the original `doc` is left untouched, so it's still safe to
+    render images or export again from it afterward without the
+    layers being unexpectedly hidden there too."""
+    if not hidden_statuses:
+        return doc
+    target = _clone_document(doc)
+    hide_layers(target, hidden_statuses)
+    return target
+
+
 def status_layer_filter(hidden_statuses):
     """Build a filter_func (for Frontend.draw_layout / qsave) that hides
     entities belonging to the given diff statuses, identified by the
