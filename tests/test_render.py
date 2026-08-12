@@ -621,3 +621,57 @@ def test_with_hidden_layers_no_statuses_returns_same_document():
 
     assert with_hidden_layers(target, []) is target
     assert with_hidden_layers(target, None) is target
+
+
+# --------------------------------------------------------------------------
+# Layer leak regression (imported entities dragging in their original,
+# now-unused layer from the source document - see _prune_leaked_layers)
+# --------------------------------------------------------------------------
+
+
+def _leaked_layer_fixtures():
+    old = ezdxf.new("R2010")
+    old.layers.add("OLD_ONLY_LAYER", color=5)
+    old.modelspace().add_line((0, 0), (10, 0), dxfattribs={"layer": "OLD_ONLY_LAYER"})  # removed
+
+    new = ezdxf.new("R2010")
+    new.layers.add("WALLS", color=7)
+    new.layers.add("EMPTY_BUT_INTENTIONAL", color=2)  # unused, but legitimately part of new.dxf
+    new.modelspace().add_line((0, 0), (10, 0), dxfattribs={"layer": "WALLS"})  # added
+    return old, new
+
+
+def test_overlay_does_not_leak_removed_entitys_original_layer():
+    old, new = _leaked_layer_fixtures()
+    result = diff_documents(old, new)
+    assert result.counts()["removed"] == 1
+
+    target = build_diff_document(result, old, new, overlay=True)
+
+    layers = {layer.dxf.name for layer in target.layers}
+    assert "OLD_ONLY_LAYER" not in layers
+    # the removed line itself must still be present, just recolored
+    removed_lines = [
+        e for e in target.modelspace() if e.dxftype() == "LINE" and e.dxf.layer == "DIFF_REMOVED"
+    ]
+    assert len(removed_lines) == 1
+
+
+def test_overlay_preserves_unused_layers_already_native_to_new_file():
+    old, new = _leaked_layer_fixtures()
+    result = diff_documents(old, new)
+
+    target = build_diff_document(result, old, new, overlay=True)
+
+    layers = {layer.dxf.name for layer in target.layers}
+    assert "EMPTY_BUT_INTENTIONAL" in layers  # unused, but was already in new.dxf - kept as-is
+
+
+def test_default_mode_does_not_leak_old_or_new_native_layers():
+    old, new = _leaked_layer_fixtures()
+    result = diff_documents(old, new)
+
+    target = build_diff_document(result, old, new, overlay=False)
+
+    layers = {layer.dxf.name for layer in target.layers}
+    assert layers == {"0", "Defpoints", "DIFF_REMOVED", "DIFF_ADDED"}
