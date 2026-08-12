@@ -52,6 +52,49 @@ def _ensure_layers(doc: Drawing, statuses) -> None:
             doc.layers.add(name=style["layer"], color=style["color"], linetype=style["linetype"])
 
 
+# Layers no export should ever prune, regardless of use - "0" is a
+# mandatory DXF table entry, "Defpoints" is a de-facto standard
+# dimension-definition-points layer that ezdxf/AutoCAD create by
+# convention and that CAD users expect to keep seeing even when empty.
+_RESERVED_LAYERS = {"0", "DEFPOINTS"}
+
+
+def _referenced_layers(doc: Drawing) -> set:
+    """Every layer name actually referenced by an entity anywhere in
+    the document - modelspace, paperspace and every block definition
+    (`doc.blocks` already covers all of these, since layouts are
+    themselves implemented as blocks internally)."""
+    names = set()
+    for block in doc.blocks:
+        for e in block:
+            if e.dxf.hasattr("layer"):
+                names.add(e.dxf.layer)
+    return names
+
+
+def _prune_leaked_layers(doc: Drawing, protected: set) -> None:
+    """Remove layers that exist only as an unwanted side effect of
+    cross-document import, not because anything actually needs them.
+
+    `Importer.import_entity()` (see _import_and_style) copies whatever
+    resources an entity depends on - including its *original* layer -
+    before that entity gets reassigned onto a DIFF_* layer a moment
+    later. The old entity's original layer (e.g. a "removed" line's
+    "WALLS" from the *old* file) then sits in the target document's
+    layer table, unused by anything, polluting the export with layers
+    that never belonged there. `protected` is the set of layers that
+    legitimately predate this build (in overlay mode: whatever new_doc
+    already had, kept even if unused, since "preserve as-is" - see
+    build_diff_document); nothing needs protecting in default mode,
+    since every entity there always ends up on a DIFF_* layer."""
+    used = _referenced_layers(doc)
+    for layer in list(doc.layers):
+        name = layer.dxf.name
+        if name.upper() in _RESERVED_LAYERS or name in protected or name in used:
+            continue
+        doc.layers.remove(name)
+
+
 def _clone_document(doc: Drawing) -> Drawing:
     """Full-fidelity, independent copy of a document - every layer,
     block, style and entity - via an in-memory DXF round-trip, so the
@@ -253,9 +296,15 @@ def build_diff_document(
     """
     if overlay:
         target = _clone_document(new_doc)
+        # Layers new_doc already had, before any cross-document import -
+        # "preserve as-is" (see docstring) applies to these even if
+        # unused, but anything that shows up afterward is scrutinized
+        # (see _prune_leaked_layers below).
+        protected_layers = {layer.dxf.name for layer in target.layers}
     else:
         version = dxfversion or new_doc.dxfversion
         target = _new_target_document(version)
+        protected_layers = set()
 
     used_statuses = set()
     if include_unchanged and not overlay and diff_result.unchanged:
@@ -292,6 +341,7 @@ def build_diff_document(
     importer_new.finalize()
     if not overlay:
         _sync_standard_style_from_new(target, new_doc)
+    _prune_leaked_layers(target, protected_layers)
     _fit_view_to_content(target)
     # Final safety net: repair anything ezdxf's own structural audit can
     # fix (handle/owner inconsistencies, missing table entries, ...) and
