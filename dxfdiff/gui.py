@@ -232,13 +232,99 @@ class DxfDiffApp:
         from matplotlib.backends.backend_tkagg import FigureCanvasTkAgg, NavigationToolbar2Tk
         from matplotlib.figure import Figure
 
+        class _BlittingPanToolbar(NavigationToolbar2Tk):
+            """Same as NavigationToolbar2Tk, but panning shifts the
+            already-rendered image directly on the Tk canvas instead of
+            doing a full matplotlib redraw on every mouse-move during the
+            drag.
+
+            A complex diff can take a couple of seconds to redraw - ezdxf
+            and matplotlib recompute exact bounding boxes for curved
+            entities (arcs, circles, splines) from scratch on every draw,
+            not just once - and the default pan tool repeats that full
+            redraw on every pixel of mouse movement, which reads as the
+            UI freezing while dragging. Zoom-to-rectangle doesn't have
+            this problem (matplotlib already only redraws it once, when
+            the mouse is released); this makes panning behave the same
+            way: the drag itself becomes a native Tk image translation
+            (no matplotlib rendering at all), and exactly one real,
+            accurate redraw happens on release.
+
+            Falls back to the default (always-full-redraw) pan behavior
+            if the private FigureCanvasTk/NavigationToolbar2 attributes
+            this relies on are ever missing or renamed by a future
+            matplotlib version - panning stays correct either way, just
+            not blit-accelerated.
+            """
+
+            def __init__(self, *args, **kwargs):
+                super().__init__(*args, **kwargs)
+                self._pan_home_coords = None
+                self._pan_start_xy = None
+
+            def _blit_ready(self) -> bool:
+                return (
+                    hasattr(self.canvas, "_tkcanvas")
+                    and hasattr(self.canvas, "_tkcanvas_image_region")
+                    and getattr(self, "_pan_info", None) is not None
+                )
+
+            def press_pan(self, event):
+                super().press_pan(event)
+                self._pan_home_coords = None
+                if not self._blit_ready():
+                    return
+                try:
+                    self._pan_home_coords = self.canvas._tkcanvas.coords(
+                        self.canvas._tkcanvas_image_region
+                    )
+                    self._pan_start_xy = (event.x, event.y)
+                except Exception:
+                    self._pan_home_coords = None
+
+            def drag_pan(self, event):
+                if self._pan_home_coords is None or not self._blit_ready():
+                    super().drag_pan(event)
+                    return
+                if event.buttons != {self._pan_info.button}:
+                    self.release_pan(None)
+                    return
+                try:
+                    dx = event.x - self._pan_start_xy[0]
+                    dy = -(event.y - self._pan_start_xy[1])  # Tk y=0 is top; mpl y=0 is bottom
+                    home_x, home_y = self._pan_home_coords
+                    self.canvas._tkcanvas.coords(
+                        self.canvas._tkcanvas_image_region, home_x + dx, home_y + dy
+                    )
+                except Exception:
+                    self._pan_home_coords = None
+                    super().drag_pan(event)
+
+            def release_pan(self, event):
+                home_coords, self._pan_home_coords = self._pan_home_coords, None
+                pan_info = getattr(self, "_pan_info", None)
+                if home_coords is not None and pan_info is not None and event is not None:
+                    try:
+                        self.canvas._tkcanvas.coords(
+                            self.canvas._tkcanvas_image_region, *home_coords
+                        )
+                        # Axes.drag_pan() computes the new view purely from
+                        # the press-time state + this (x, y), so applying it
+                        # once here with the final position is equivalent to
+                        # the default per-step calls we skipped during drag.
+                        for ax in pan_info.axes:
+                            ax.drag_pan(pan_info.button, event.key, event.x, event.y)
+                    except Exception:
+                        pass
+                super().release_pan(event)
+
         self.figure = Figure(figsize=(8, 6))
         self.ax = self.figure.add_subplot(111)
         self.ax.set_aspect("equal")
         self.ax.axis("off")
         self.canvas = FigureCanvasTkAgg(self.figure, master=left)
         self.canvas.get_tk_widget().pack(side=tk.TOP, fill=tk.BOTH, expand=True)
-        self.toolbar = NavigationToolbar2Tk(self.canvas, left)
+        self.toolbar = _BlittingPanToolbar(self.canvas, left)
         self.toolbar.update()
 
         # --- right: legend + summary + details ------------------------

@@ -238,8 +238,13 @@ so you can match your CAD application's format generation. Whatever
 categories are unchecked in the legend at export time are turned off
 (not omitted - still toggleable back on in a CAD viewer) on their
 `DIFF_*` layer in the exported DXF/DWG file too, same as they already
-are in the live preview and rendered image. The UI stays responsive
-throughout
+are in the live preview and rendered image. Panning a complex diff
+(zoom-to-rectangle already only redraws once, when you release the
+mouse) shifts the already-rendered image directly rather than
+re-rendering the drawing on every pixel of mouse movement, which would
+otherwise make the UI feel like it's freezing while dragging on a
+large/complex drawing - the real, precise redraw still happens once
+when you release. The UI stays responsive throughout
 since the file loading/conversion, diffing and DXF rendering all
 happen off the main thread. Starting a new comparison always clears
 the previous drawing/results first, so nothing from an earlier run
