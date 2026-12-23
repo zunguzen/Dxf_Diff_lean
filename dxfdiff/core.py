@@ -168,8 +168,8 @@ class DiffResult:
         content sitting in a different layout, a partial/failed DWG
         conversion, ...) than an actual massive drawing change.
 
-        Returns (kind, kwargs) for a caller to render in its own
-        language/words - kind is "zero" (one side has no comparable
+        Returns (kind, kwargs) for report.py to render as English
+        text - kind is "zero" (one side has no comparable
         entities at all) or "ratio" (one side is a small fraction of
         the other) - or None if the load looks sane.
         """

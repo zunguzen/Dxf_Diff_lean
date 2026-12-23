@@ -58,8 +58,8 @@ def load_document(path, on_progress=None, dwg_version=DEFAULT_DWG_VERSION) -> Dr
 
     on_progress, if given, is called as on_progress(stage_key, name=...)
     before the potentially slow steps, where stage_key is one of
-    "read_dxf"/"read_dwg". Callers (CLI/GUI) own the actual wording so
-    each can present it in its own language.
+    "read_dxf"/"read_dwg". The caller owns the actual wording
+    (e.g. CLI progress messages).
 
     dwg_version pins the DXF version a .dwg is converted to (see
     DEFAULT_DWG_VERSION); pass the same value for both files in a
