@@ -162,7 +162,7 @@ folder is ever renamed).
        `requirements.txt`; .gitignore trim; AGENTS.md split notes (harness pointer,
        release = PyPI). Site-specific files stay in the root until slice 5 - the live
        deployment still runs from here.
-4. [ ] PyPI readiness: pyproject metadata review, `python -m build`, install the wheel
+4. [x] PyPI readiness: pyproject metadata review, `python -m build`, install the wheel
        into a scratch venv, run CLI + library smoke checks. Upload itself only on an
        explicit go; after upload, flip Archi_task's requirements.txt to the PyPI pin.
 5. [ ] Switch the live deployment: move journal + working files to the Archi_task
@@ -171,6 +171,12 @@ folder is ever renamed).
 
 ## Changes during implementation
 
+- 2026-12-23, slice 4: build output goes to a temp dir, not `dist/` - the repo's `dist/` holds
+  the live portable bundle until slice 5. The first wheel-test import "failed" by resolving
+  to the repo checkout - cwd shadowing (`python -c` puts the cwd first on sys.path); from a
+  neutral directory the venv install resolves correctly. Release tooling (build, twine) is
+  installed ad hoc, not pinned as project dependencies; the wheel/sdist were verified with
+  `twine check` plus a scratch-venv install and CLI smoke.
 - 2026-12-23, slice 3: done on the existing `refactor/rename-to-dxfdiff` branch instead of a
   separate `refactor/library-only` branch - one library-side branch/PR for the whole split
   (global rule: one branch/PR per job); Archi_task keeps its own branch. The .gitignore also
