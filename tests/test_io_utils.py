@@ -1,7 +1,7 @@
 import ezdxf
 import pytest
 
-from dxfdiff.io_utils import (
+from dxfdiff_lean.io_utils import (
     DEFAULT_DWG_VERSION,
     SUPPORTED_DXF_VERSIONS,
     UnsupportedFileFormat,
@@ -117,7 +117,7 @@ def test_load_document_pins_same_dwg_version_for_both_files(tmp_path, monkeypatc
     # ODA File Converter would auto-detect different native versions for
     # each - otherwise version-specific representation differences can
     # masquerade as huge geometric diffs between old and new.
-    import dxfdiff.io_utils as io_utils
+    import dxfdiff_lean.io_utils as io_utils
 
     calls = []
 
