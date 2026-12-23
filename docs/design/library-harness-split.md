@@ -165,12 +165,24 @@ folder is ever renamed).
 4. [x] PyPI readiness: pyproject metadata review, `python -m build`, install the wheel
        into a scratch venv, run CLI + library smoke checks. Upload itself only on an
        explicit go; after upload, flip Archi_task's requirements.txt to the PyPI pin.
-5. [ ] Switch the live deployment: move journal + working files to the Archi_task
-       checkout, run one real task issue from there, clean this repo's root of all
-       untracked site-specific files.
+5. [ ] Switch the live deployment (in progress): journal + the five live `АР_ПЛН_*.dwg`
+       working files moved to the Archi_task checkout; folder structure now configurable
+       via Archi_task's `папки.json` (env `TASK_ROOT` > file > old default - verified on
+       sandboxes, incl. the graceful bad-JSON fallback); the old portable bundle is
+       deliberately RETAINED in this repo's root as fallback until the first successful
+       real issue runs from Archi_task (owner's decision) - the root cleanup (delete
+       `dist/`, root launcher, `слои.json`, drop the temporary .gitignore block) happens
+       after that, with the owner's go.
 
 ## Changes during implementation
 
+- 2026-12-23, slice 5 (partial, per owner's answers): folder-structure settings added to
+  the harness (`папки.json` - same pattern as `слои.json`; env override preserved for
+  testing; precedence env > file > default, verified twice on sandboxes); the real
+  `задани*` folder is currently nowhere on D:\ (today's journal entries were the owner's
+  test session) - the owner will point `папки.json` at the real structure when it exists;
+  5 live `АР_ПЛН_*.dwg` moved from D:\ root into the Archi_task working folder; old
+  bundle kept in this root as fallback ("keep for now") - deletion deferred.
 - 2026-12-23, post-slice-4: CI matrix and classifiers extended to 3.13-3.15 (latest
   stable Python; 3.16 is not released yet). `requires-python = ">=3.9"` was already
   open-ended, so no install was ever blocked; 3.14 is additionally verified locally

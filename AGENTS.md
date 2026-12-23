@@ -71,7 +71,7 @@
   the version so its `requirements.txt` pin can follow.
 - `.dwg` input/output silently requires the external ODA File Converter on PATH; without it you get a clear error - fine for a script to surface, but don't build tests on `.dwg` paths (CI has no ODA).
 - `dxfdiff` with no arguments prints help and exits 1 (upstream opened the GUI - that behavior is gone).
-- Until the harness split completes (docs/design/library-harness-split.md), the repo root doubles as the live
-deployment working folder: `Выдать задание.cmd`, `слои.json` and the journal are untracked site-specific files
-(`dist/` holds the live portable bundle). Never `git add -A` or `git add .` from the root - stage explicit
-paths; the harness moves to `D:\work\dev_hub\Archi_task` in later slices.
+- The live deployment moved to `D:\work\dev_hub\Archi_task`, but the OLD portable bundle is deliberately
+  kept in this root as a fallback (`dist/dxfdiff-lean-portable` + `Выдать задание.cmd` + `слои.json`, all
+  untracked) until the first successful real issue runs from Archi_task - then delete them with the owner's go.
+  Never `git add -A` or `git add .` from the root - stage explicit paths.
