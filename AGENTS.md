@@ -3,11 +3,13 @@
 ## Overview and stack
 - Lean fork of [NCD-CPD/Dxf_Diff](https://github.com/NCD-CPD/Dxf_Diff) (`dxfdiff`): a diff tool for
   CAD drawings. It compares two `.dxf`/`.dwg` files and classifies every entity as
-  unchanged/removed/added/modified, then exports a color-coded diff DXF, a PNG/SVG image and/or a
-  JSON report. Used here as a **CLI tool inside scripts** (exit code 1 via `--fail-on-diff` acts as
-  a gate); the Tk GUI that upstream also ships is not this fork's product.
-- Stack: Python 3.9+, setuptools; runtime deps `ezdxf`, `matplotlib`, `scipy` (numpy comes
-  transitively); dev dep `pytest`. Console script: `dxfdiff` -> `dxfdiff.cli:main`.
+  **unchanged / removed / added** (no "modified" pairing - a moved or re-texted entity is a
+  removed+added pair), then exports a color-coded diff DXF and/or a JSON report. Used as a
+  **CLI/library tool inside scripts** (exit code 1 via `--fail-on-diff` acts as a gate); the Tk
+  GUI, PNG/SVG image rendering and the scipy-based matching machinery from upstream are
+  deliberately removed (see `docs/design/lean-cli-fork.md`).
+- Stack: Python 3.9+, setuptools; runtime dep `ezdxf` **only** (matplotlib/scipy dropped);
+  dev dep `pytest`. Console script: `dxfdiff` -> `dxfdiff.cli:main`.
   Optional external tool: ODA File Converter (needed only for `.dwg` input/output).
 
 ## Commands
@@ -15,9 +17,9 @@
 - Install (editable, with dev deps): `pip install -e ".[dev]"`
 - Check (mirrors CI, stops at first failure): `python -m pytest -q`
 - Fast check: `python -m pytest tests/test_core.py -q`
-- Run (dev): `dxfdiff compare <old.dxf> <new.dxf> -o diff.dxf --png diff.png --json report.json --fail-on-diff`
+- Run (dev): `dxfdiff compare <old.dxf> <new.dxf> -o diff.dxf --json report.json --fail-on-diff`
 - Try it: `python examples/generate_samples.py`, then
-  `dxfdiff compare examples/room_old.dxf examples/room_new.dxf --png examples/room_diff.png --json examples/room_diff.json --fail-on-diff`
+  `dxfdiff compare examples/room_old.dxf examples/room_new.dxf -o examples/room_diff.dxf --json examples/room_diff.json --fail-on-diff`
   (prints a summary; exit code 1 = the drawings differ; `dxfdiff compare -h` lists all options)
 - Build: not needed for local use; `pip install -e .` is the install. `python -m build` for a wheel if ever needed.
 
@@ -33,16 +35,16 @@
 - Profile: `solo-lean`
 - Small (bug fix, one module): issue/description -> tests -> commit on a short-lived branch.
 - Medium (feature across modules): one design/plan doc in `docs/design/` (problem, chosen approach, acceptance checks, slices); no separate `intent`/`spec`/`plan` files.
-- Hard-to-reverse (new data model, external service, hosting, public API): `design-first` full mode -> design doc + ADR + explicit approval before code. Note: the CLI surface (flags, exit codes, JSON report fields) *is* the public API for scripts - treat changing it as at least Medium.
+- Hard-to-reverse (new data model, external service, hosting, public API): `design-first` full mode -> design doc + ADR + explicit approval before code. Note: the CLI surface and the library API (`diff_documents` / `build_diff_document` / `with_hidden_layers` / `load_document` / `save_document`) *is* the public API for scripts - treat changing it as at least Medium.
 
 ## Layout and architecture
-- Layout: `dxfdiff/` (package), `tests/` (pytest, one file per module), `examples/` (sample generator), `README.md` (full user docs - the canonical reference for flags and behaviour).
+- Layout: `dxfdiff/` (package), `tests/` (pytest, one file per module), `examples/` (sample generator), `README.md` (user docs), `docs/design/` (design docs), `task.py` (local consumer script, untracked).
 - Layers, lowest first: `core` (pure diff engine) -> `io_utils` / `render` / `report` -> `cli`.
-- `dxfdiff/core.py` holds the diff engine (entity signatures, exact matching, greedy/optimal pairing via scipy). It must stay free of file I/O and CLI/GUI concerns.
+- `dxfdiff/core.py` holds the diff engine (entity signatures, exact-signature matching only). It must stay free of file I/O and CLI concerns.
 - All document reading/saving (incl. DWG<->DXF conversion via ODA) goes through `dxfdiff/io_utils.py` - other modules don't open CAD files directly.
-- `dxfdiff/cli.py` is argparse + orchestration only; parsing, calling the modules above, and printing results. `dxfdiff/render.py` builds the diff DXF document and renders PNG/SVG; `dxfdiff/report.py` builds text/JSON output.
-- `dxfdiff/gui.py` + `dxfdiff/i18n.py`: upstream's Tk GUI and its translations. Out of scope for this fork - don't extend them; keep changes to them minimal (upstream-sync only).
-- Checked by: `python -m pytest -q`. Design docs: `docs/design/`. No architecture test yet.
+- `dxfdiff/cli.py` is argparse + orchestration only. `dxfdiff/render.py` builds the diff DXF document (default minimal / `--overlay` full-new-file modes) and layer visibility helpers; `dxfdiff/report.py` builds text/JSON output.
+- Do not reintroduce "modified"-entity pairing, GUI code or image rendering without asking first - they were deliberately removed (design doc above).
+- Checked by: `python -m pytest -q`. Design docs: `docs/design/`.
 
 ## Security and approvals
 - Sensitive areas: none (pure local file processing; no network, no secrets).
@@ -52,14 +54,13 @@
 ## Git, review and release gates
 - Fork layout: `origin` = this fork (`zunguzen/Dxf_Diff`), `upstream` = `NCD-CPD/Dxf_Diff`. Default branch: `main`; merge: squash.
 - Branches: `feature|fix|refactor|docs|chore/<name>` from `main`, short-lived, one branch/PR per job.
-- Upstream sync is deliberate, not automatic: only pull `upstream/main` when a specific upstream fix is wanted; merge it as its own reviewed change. Don't chase every upstream feature (GUI work especially).
+- Upstream sync is deliberate and rare: this fork deleted ~1/3 of upstream's code (GUI, matching, rendering), so upstream merges need manual translation - take specific fixes, not bulk merges.
 - Review gate: I review and try before merge (solo default). Merge gate: CI green + behaviour changes re-tried.
 - Release: never unasked. For scripts, "release" = an installed version; propose a version bump and note user-visible CLI changes before publishing/tagging.
 
 ## Known gotchas
-- `tests/test_i18n.py` (2 tests) fails on machines that have run the GUI with language `en`, because it reads the real per-user settings file `%APPDATA%\dxfdiff\settings.json` instead of an isolated one. Expected result on a clean machine: all pass. See `dxfdiff/i18n.py`.
-- `requirements.txt` drifts from `pyproject.toml` (missing `scipy`, no dev extra) - `pyproject.toml` is canonical; don't "fix" installs by editing `requirements.txt`.
+- Two checkouts share one machine: `D:\work\dev_hub\Dxf_Diff` (upstream clone) and this repo. An editable install is bound to exactly one of them - after working in either, re-run `pip install -e .` in the one you want the `dxfdiff` command (and `import dxfdiff`) to use. Check with `python -c "import dxfdiff; print(dxfdiff.__file__)"` (run from outside both folders).
 - Use `python -m pytest`, not bare `pytest` (Windows: the console script isn't reliably on PATH).
-- `dxfdiff` needs an editable install of this checkout (`pip install -e .`) - stale installs elsewhere on the machine shadow the local code. Check with `python -c "import dxfdiff; print(dxfdiff.__file__)"`.
+- `task.py` is intentionally untracked (gitignored) - it's the site-specific consumer script; keep it working against the library API when the API changes, but don't commit it unless asked.
 - `.dwg` input/output silently requires the external ODA File Converter on PATH; without it you get a clear error - fine for a script to surface, but don't build tests on `.dwg` paths (CI has no ODA).
-- Optimal matching uses `scipy` but `requirements.txt` doesn't list it - if you install from `requirements.txt`, `--matching optimal` (the default) breaks. Use `pip install -e .` instead. See `dxfdiff/core.py`.
+- `dxfdiff` with no arguments prints help and exits 1 (upstream opened the GUI - that behavior is gone).
