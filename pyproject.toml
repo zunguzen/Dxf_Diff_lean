@@ -3,7 +3,7 @@ requires = ["setuptools>=68"]
 build-backend = "setuptools.build_meta"
 
 [project]
-name = "dxfdiff-lean"
+name = "dxfdiff"
 version = "0.1.0"
 description = "Lean diff tool for DXF drawings, highlighting added/removed geometry between two files."
 readme = "README.md"
@@ -17,7 +17,7 @@ dependencies = [
 dev = ["pytest>=7"]
 
 [project.scripts]
-dxfdiff-lean = "dxfdiff_lean.cli:main"
+dxfdiff = "dxfdiff.cli:main"
 
 [tool.setuptools.packages.find]
-include = ["dxfdiff_lean*"]
+include = ["dxfdiff*"]

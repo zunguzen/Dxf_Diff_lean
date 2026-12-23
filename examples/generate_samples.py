@@ -1,8 +1,8 @@
-"""Generate a small pair of sample DXF drawings to try dxfdiff-lean on.
+"""Generate a small pair of sample DXF drawings to try dxfdiff on.
 
 Usage:
     python examples/generate_samples.py
-    dxfdiff-lean examples/room_old.dxf examples/room_new.dxf --png examples/room_diff.png
+    dxfdiff examples/room_old.dxf examples/room_new.dxf --png examples/room_diff.png
 """
 
 from pathlib import Path

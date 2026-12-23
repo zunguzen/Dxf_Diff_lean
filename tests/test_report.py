@@ -1,7 +1,7 @@
 import ezdxf
 
-from dxfdiff_lean.core import diff_documents
-from dxfdiff_lean.report import lopsided_warning_text, to_dict
+from dxfdiff.core import diff_documents
+from dxfdiff.report import lopsided_warning_text, to_dict
 
 
 def _doc():

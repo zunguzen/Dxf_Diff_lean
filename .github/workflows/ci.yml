@@ -24,7 +24,7 @@ jobs:
           python-version: ${{ matrix.python-version }}
           cache: pip
 
-      - name: Install dxfdiff-lean (with dev dependencies)
+      - name: Install dxfdiff (with dev dependencies)
         run: pip install -e ".[dev]"
 
       - name: Run tests

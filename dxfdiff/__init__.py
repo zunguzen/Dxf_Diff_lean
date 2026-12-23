@@ -1,4 +1,4 @@
-"""dxfdiff-lean - diff tool for DXF drawings.
+"""dxfdiff - diff tool for DXF drawings.
 
 Compares two .dxf files entity-by-entity and produces a color-coded
 overlay (similar in spirit to a text/word diff) highlighting what was
