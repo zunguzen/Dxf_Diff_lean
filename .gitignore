@@ -222,3 +222,6 @@ __marimo__/
 /examples/room_old.dxf
 /examples/room_new.dxf
 /examples/room_diff.*
+
+/журнал_выдачи_заданий.log
+/dist/
