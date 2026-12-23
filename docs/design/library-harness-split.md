@@ -153,9 +153,11 @@ folder is ever renamed).
        the package, pyproject, all imports in cli/tests/examples, README, AGENTS.md
        (inverted two-checkouts gotcha), reinstall editable, `python -m pytest -q`
        green, CLI smoke `dxfdiff compare examples/room_old.dxf examples/room_new.dxf`.
-2. [ ] Archi_task skeleton (branch `feature/library-split`): AGENTS.md, .gitignore,
+2. [x] Archi_task skeleton (branch `feature/library-split`): AGENTS.md, .gitignore,
        task.py (renamed imports + `cd` fix), слои.json, requirements.txt (editable
-       pre-publish path), new launcher; verify end-to-end on a real working folder.
+       pre-publish path), new launcher; verified end-to-end on a sandbox copy of the
+       working-folder structure (issue + no-op + launcher path); the real working folder
+       is switched in slice 5.
 3. [ ] Tracked cleanup in this repo (branch `refactor/library-only`): delete
        `requirements.txt`; .gitignore trim; AGENTS.md split notes (harness pointer,
        release = PyPI). Site-specific files stay in the root until slice 5 - the live
@@ -169,6 +171,12 @@ folder is ever renamed).
 
 ## Changes during implementation
 
+- 2026-12-23, slice 2: sandbox verification only (TASK_WORK_DIR/TASK_ROOT overrides on a
+  throwaway structure) - the live folder stays on the old bundle until slice 5, so
+  nothing user-visible changed yet. Verification found and fixed a wrong sentence in
+  docs/deploy.md: the issued file carries DIFF_ADDED/DIFF_REMOVED turned off by default
+  (clean drawing opens; layers are toggled to review), not "visible". Archi_task has no
+  git remote configured yet - commits are local only until the owner adds one.
 - 2026-12-23, slice 1: a first `git add -A` accidentally staged the untracked site-specific
   root files (`Выдать задание.cmd`, `слои.json`); fixed by unstaging and amending before
   push, and a known-gotcha against `git add -A`/`git add .` from the root was added to
