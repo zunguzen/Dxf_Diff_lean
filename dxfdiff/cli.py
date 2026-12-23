@@ -177,10 +177,6 @@ def build_parser() -> argparse.ArgumentParser:
         help="Exit with status 1 if any differences were found (useful in CI)",
     )
 
-    gui = sub.add_parser("gui", help="Launch the graphical interface")
-    gui.add_argument("old", nargs="?", type=Path, help="Optional old .dxf/.dwg file to preload")
-    gui.add_argument("new", nargs="?", type=Path, help="Optional new .dxf/.dwg file to preload")
-
     return parser
 
 
@@ -292,32 +288,16 @@ def run_compare(args) -> int:
     return 0
 
 
-def run_gui(args) -> int:
-    from .gui import launch
-
-    launch(old_path=args.old, new_path=args.new)
-    return 0
-
-
 def main(argv=None) -> int:
     argv = sys.argv[1:] if argv is None else list(argv)
 
-    if not argv:
-        # No arguments at all: launch the GUI for convenience (e.g. double-click).
-        from .gui import launch
-
-        launch()
-        return 0
-
     # Allow the subcommand to be omitted: `dxfdiff old.dxf new.dxf`
-    if argv[0] not in ("compare", "gui", "-h", "--help", "--version"):
+    if argv[0] not in ("compare", "-h", "--help", "--version"):
         argv = ["compare"] + argv
 
     parser = build_parser()
     args = parser.parse_args(argv)
 
-    if args.command == "gui":
-        return run_gui(args)
     if args.command == "compare":
         return run_compare(args)
 
