@@ -1,7 +1,7 @@
 import ezdxf
 
-from dxfdiff.core import DiffResult, diff_documents
-from dxfdiff.report import lopsided_warning_text, to_dict, unbounded_groups_text
+from dxfdiff.core import diff_documents
+from dxfdiff.report import lopsided_warning_text, to_dict
 
 
 def _doc():
@@ -57,18 +57,16 @@ def test_to_dict_warning_is_none_when_balanced():
     assert report["warning"] is None
 
 
-def test_unbounded_groups_text_empty_when_none_flagged():
-    result = DiffResult()
+def test_to_dict_lists_removed_and_added_entities():
+    old, old_msp = _doc()
+    new, new_msp = _doc()
+    old_msp.add_text("Hello", dxfattribs={"insert": (0, 0)})
+    new_msp.add_text("Hello World", dxfattribs={"insert": (0, 0)})
 
-    assert unbounded_groups_text(result) == []
+    result = diff_documents(old, new)
+    report = to_dict(result, "old.dxf", "new.dxf", precision=4)
 
-
-def test_unbounded_groups_text_mentions_group_and_pair_count():
-    result = DiffResult(unbounded_groups=[("CIRCLE", "GRID", 321, 321)])
-
-    texts = unbounded_groups_text(result)
-
-    assert len(texts) == 1
-    assert "CIRCLE/GRID" in texts[0]
-    assert "321x321" in texts[0]
-    assert "--max-move-distance" in texts[0]
+    assert report["summary"] == {"unchanged": 0, "removed": 1, "added": 1}
+    assert len(report["removed"]) == 1
+    assert len(report["added"]) == 1
+    assert "modified" not in report

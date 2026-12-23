@@ -12,7 +12,6 @@ license = { text = "MIT" }
 dependencies = [
     "ezdxf>=1.1,<2",
     "matplotlib>=3.5",
-    "scipy>=1.9",
 ]
 
 [project.optional-dependencies]
