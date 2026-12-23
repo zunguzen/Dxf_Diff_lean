@@ -1,5 +1,5 @@
 [build-system]
-requires = ["setuptools>=68"]
+requires = ["setuptools>=77"]
 build-backend = "setuptools.build_meta"
 
 [project]
@@ -8,10 +8,29 @@ version = "0.1.0"
 description = "Lean diff tool for DXF drawings, highlighting added/removed geometry between two files."
 readme = "README.md"
 requires-python = ">=3.9"
-license = { text = "MIT" }
+license = "MIT"
+license-files = ["LICENSE"]
+keywords = ["dxf", "dwg", "diff", "cad", "ezdxf"]
+classifiers = [
+    "Development Status :: 4 - Beta",
+    "Environment :: Console",
+    "Intended Audience :: Manufacturing",
+    "Operating System :: OS Independent",
+    "Programming Language :: Python :: 3",
+    "Programming Language :: Python :: 3 :: Only",
+    "Programming Language :: Python :: 3.9",
+    "Programming Language :: Python :: 3.10",
+    "Programming Language :: Python :: 3.11",
+    "Programming Language :: Python :: 3.12",
+    "Topic :: Scientific/Engineering",
+]
 dependencies = [
     "ezdxf>=1.1,<2",
 ]
+
+[project.urls]
+Homepage = "https://github.com/zunguzen/Dxf_Diff_lean"
+Issues = "https://github.com/zunguzen/Dxf_Diff_lean/issues"
 
 [project.optional-dependencies]
 dev = ["pytest>=7"]
