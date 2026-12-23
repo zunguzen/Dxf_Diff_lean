@@ -38,7 +38,7 @@
 - Hard-to-reverse (new data model, external service, hosting, public API): `design-first` full mode -> design doc + ADR + explicit approval before code. Note: the CLI surface and the library API (`diff_documents` / `build_diff_document` / `with_hidden_layers` / `load_document` / `save_document`) *is* the public API for scripts - treat changing it as at least Medium.
 
 ## Layout and architecture
-- Layout: `dxfdiff_lean/` (package), `tests/` (pytest, one file per module), `examples/` (sample generator), `README.md` (user docs), `docs/design/` (design docs), `task.py` (local consumer script, untracked).
+- Layout: `dxfdiff_lean/` (package), `tests/` (pytest, one file per module), `examples/` (sample generator), `README.md` (user docs), `docs/design/` (design docs), `dist/dxfdiff-lean-portable/` (local portable bundle: package + vendored deps + launchers + the untracked `task.py` consumer script).
 - Layers, lowest first: `core` (pure diff engine) -> `io_utils` / `render` / `report` -> `cli`.
 - `dxfdiff_lean/core.py` holds the diff engine (entity signatures, exact-signature matching only). It must stay free of file I/O and CLI concerns.
 - All document reading/saving (incl. DWG<->DXF conversion via ODA) goes through `dxfdiff_lean/io_utils.py` - other modules don't open CAD files directly.
@@ -61,6 +61,6 @@
 ## Known gotchas
 - Two checkouts share one machine: `D:\work\dev_hub\Dxf_Diff` (upstream clone, distribution `dxfdiff`, command `dxfdiff`) and this repo (distribution `dxfdiff-lean`, command `dxfdiff-lean`). The names no longer collide - both editable installs can coexist. Check which one a command/script uses with `python -c "import dxfdiff_lean; print(dxfdiff_lean.__file__)"` (run from outside both folders).
 - Use `python -m pytest`, not bare `pytest` (Windows: the console script isn't reliably on PATH).
-- `task.py` is intentionally untracked (gitignored) - it's the site-specific consumer script; keep it working against the library API when the API changes, but don't commit it unless asked.
+- `task.py` is intentionally untracked (gitignored, lives inside `dist/dxfdiff-lean-portable/`) - it's the site-specific consumer script; keep it working against the library API when the API changes, but don't commit it unless asked. Its working folder and задание-folder root are configured via `TASK_WORK_DIR` / `TASK_ROOT` env vars (defaults: the repo root and three levels above it).
 - `.dwg` input/output silently requires the external ODA File Converter on PATH; without it you get a clear error - fine for a script to surface, but don't build tests on `.dwg` paths (CI has no ODA).
 - `dxfdiff-lean` with no arguments prints help and exits 1 (upstream opened the GUI - that behavior is gone).
