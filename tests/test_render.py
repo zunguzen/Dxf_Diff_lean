@@ -4,8 +4,6 @@ from dxfdiff.core import diff_documents
 from dxfdiff.render import (
     build_diff_document,
     hide_layers,
-    render_to_file,
-    status_layer_filter,
     with_hidden_layers,
 )
 
@@ -32,17 +30,15 @@ def test_build_diff_document_layers_and_colors():
     layers = {layer.dxf.name for layer in target.layers}
     assert "DIFF_UNCHANGED" in layers
     assert "DIFF_ADDED" in layers
-    assert "DIFF_MODIFIED_OLD" in layers
-    assert "DIFF_MODIFIED_NEW" in layers
+    assert "DIFF_REMOVED" in layers
 
     entities_by_layer = {}
     for e in target.modelspace():
         entities_by_layer.setdefault(e.dxf.layer, []).append(e)
 
     assert len(entities_by_layer.get("DIFF_UNCHANGED", [])) == 1
-    assert len(entities_by_layer.get("DIFF_ADDED", [])) == 1
-    assert len(entities_by_layer.get("DIFF_MODIFIED_OLD", [])) == 1
-    assert len(entities_by_layer.get("DIFF_MODIFIED_NEW", [])) == 1
+    assert len(entities_by_layer.get("DIFF_ADDED", [])) == 2  # changed circle + new line
+    assert len(entities_by_layer.get("DIFF_REMOVED", [])) == 1  # old circle
 
 
 def test_unchanged_entities_are_sourced_from_new_document():
@@ -71,30 +67,6 @@ def test_build_diff_document_can_omit_unchanged():
 
     layers = {e.dxf.layer for e in target.modelspace()}
     assert "DIFF_UNCHANGED" not in layers
-
-
-def test_render_to_file_writes_png(tmp_path):
-    old, new = _fixtures()
-    result = diff_documents(old, new)
-    target = build_diff_document(result, old, new)
-
-    out = tmp_path / "diff.png"
-    render_to_file(target, out)
-
-    assert out.exists()
-    assert out.stat().st_size > 0
-
-
-def test_status_layer_filter_hides_selected_categories():
-    old, new = _fixtures()
-    result = diff_documents(old, new)
-    target = build_diff_document(result, old, new)
-
-    f = status_layer_filter({"unchanged"})
-    visible = [e for e in target.modelspace() if f(e)]
-    assert all(e.dxf.layer != "DIFF_UNCHANGED" for e in visible)
-
-    assert status_layer_filter([]) is None
 
 
 def _overlay_fixtures():
@@ -166,8 +138,8 @@ def test_overlay_hiding_diff_layers_reproduces_plain_new_file():
     result = diff_documents(old, new)
     target = build_diff_document(result, old, new, overlay=True)
 
-    f = status_layer_filter({"removed", "added", "modified_old", "modified_new", "unchanged"})
-    visible = [e for e in target.modelspace() if f(e)]
+    # everything not on a DIFF_* layer is exactly the new file's own content
+    visible = [e for e in target.modelspace() if not e.dxf.layer.startswith("DIFF_")]
 
     assert {(e.dxftype(), e.dxf.layer) for e in visible} == {
         ("LINE", "WALLS"),
@@ -299,15 +271,15 @@ def test_overlay_export_preserves_customized_standard_style():
 
 
 def test_default_export_still_has_working_dashed_linetype():
-    # the fix must not break the DASHED linetype our own removed/
-    # modified-old layers depend on
+    # the fix must not break the DASHED linetype our own removed layer
+    # depends on
     old, new = _fixtures()
     result = diff_documents(old, new)
     target = build_diff_document(result, old, new)
 
-    modified_old = [e for e in target.modelspace() if e.dxf.layer == "DIFF_MODIFIED_OLD"]
-    assert modified_old
-    for e in modified_old:
+    removed = [e for e in target.modelspace() if e.dxf.layer == "DIFF_REMOVED"]
+    assert removed
+    for e in removed:
         assert e.dxf.linetype == "DASHED"
         assert e.dxf.linetype in target.linetypes
 
@@ -398,7 +370,10 @@ def test_overlay_added_block_reference_reuses_native_block_no_duplicate():
     assert len(target.blocks.get("CHAIR")) == 1  # the block itself wasn't duplicated either
 
 
-def test_overlay_modified_new_block_reference_reuses_native_block():
+def test_overlay_moved_block_reference_reuses_native_block_no_duplicate():
+    # A moved INSERT is now removed + added; the added copy must still
+    # reuse the new file's own block definition instead of importing a
+    # renamed duplicate (CHAIR -> CHAIR0).
     old = ezdxf.new("R2010", setup=True)
     blk = old.blocks.new("CHAIR")
     blk.add_circle((0, 0), 1)
@@ -407,16 +382,16 @@ def test_overlay_modified_new_block_reference_reuses_native_block():
     new = ezdxf.new("R2010", setup=True)
     blk2 = new.blocks.new("CHAIR")
     blk2.add_circle((0, 0), 1)
-    new.modelspace().add_blockref("CHAIR", (0, 0), dxfattribs={"rotation": 45})  # moved -> modified
+    new.modelspace().add_blockref("CHAIR", (0, 0), dxfattribs={"rotation": 45})  # moved
 
     result = diff_documents(old, new)
-    assert result.counts()["modified"] == 1
+    assert result.counts() == {"unchanged": 0, "removed": 1, "added": 1}
 
     target = build_diff_document(result, old, new, overlay=True)
 
-    modified_new = [e for e in target.modelspace() if e.dxf.layer == "DIFF_MODIFIED_NEW"]
-    assert len(modified_new) == 1
-    assert modified_new[0].dxf.name == "CHAIR"
+    added = [e for e in target.modelspace() if e.dxf.layer == "DIFF_ADDED"]
+    assert len(added) == 1
+    assert added[0].dxf.name == "CHAIR"
     block_names = [b.name for b in target.blocks if not b.name.startswith("*")]
     assert block_names.count("CHAIR") == 1
 
@@ -517,15 +492,13 @@ def test_empty_category_layers_are_not_created():
     new.modelspace().add_line((0, 0), (10, 0))
 
     result = diff_documents(old, new)
-    assert result.counts() == {"unchanged": 1, "removed": 1, "added": 0, "modified": 0}
+    assert result.counts() == {"unchanged": 1, "removed": 1, "added": 0}
 
     target = build_diff_document(result, old, new)
 
     layers = {layer.dxf.name for layer in target.layers}
     assert {"DIFF_UNCHANGED", "DIFF_REMOVED"} <= layers
     assert "DIFF_ADDED" not in layers
-    assert "DIFF_MODIFIED_OLD" not in layers
-    assert "DIFF_MODIFIED_NEW" not in layers
 
 
 def test_no_diff_layers_at_all_when_omitting_unchanged_and_nothing_else_differs():
@@ -545,16 +518,14 @@ def test_no_diff_layers_at_all_when_omitting_unchanged_and_nothing_else_differs(
         "DIFF_UNCHANGED",
         "DIFF_REMOVED",
         "DIFF_ADDED",
-        "DIFF_MODIFIED_OLD",
-        "DIFF_MODIFIED_NEW",
     }
 
 
-def test_overlay_omits_diff_unchanged_and_diff_modified_layers_when_unused():
-    # the overlay fixtures have removed + added + unchanged, but nothing
-    # "modified", and overlay mode never highlights unchanged entities at
-    # all - so DIFF_UNCHANGED/DIFF_MODIFIED_OLD/DIFF_MODIFIED_NEW should
-    # never be created here, regardless of include_unchanged.
+def test_overlay_omits_diff_unchanged_layer_when_unused():
+    # the overlay fixtures have removed + added + unchanged, and overlay
+    # mode never highlights unchanged entities at all - so
+    # DIFF_UNCHANGED should never be created here, regardless of
+    # include_unchanged.
     old, new = _overlay_fixtures()
     result = diff_documents(old, new)
 
@@ -563,8 +534,6 @@ def test_overlay_omits_diff_unchanged_and_diff_modified_layers_when_unused():
     layers = {layer.dxf.name for layer in target.layers}
     assert {"DIFF_REMOVED", "DIFF_ADDED"} <= layers
     assert "DIFF_UNCHANGED" not in layers
-    assert "DIFF_MODIFIED_OLD" not in layers
-    assert "DIFF_MODIFIED_NEW" not in layers
 
 
 def test_hide_layers_turns_off_requested_diff_layers():
@@ -576,8 +545,7 @@ def test_hide_layers_turns_off_requested_diff_layers():
 
     assert target.layers.get("DIFF_UNCHANGED").is_off()
     assert target.layers.get("DIFF_ADDED").is_off()
-    assert not target.layers.get("DIFF_MODIFIED_OLD").is_off()
-    assert not target.layers.get("DIFF_MODIFIED_NEW").is_off()
+    assert not target.layers.get("DIFF_REMOVED").is_off()
 
 
 def test_hide_layers_entities_still_present_only_visibility_changes():

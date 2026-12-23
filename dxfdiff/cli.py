@@ -2,10 +2,8 @@
 
 Examples
 --------
-    dxfdiff old.dxf new.dxf -o diff.dxf --png diff.png
+    dxfdiff old.dxf new.dxf -o diff.dxf
     dxfdiff compare old.dxf new.dxf --json report.json --quiet
-    dxfdiff gui
-    dxfdiff gui old.dxf new.dxf
 """
 
 from __future__ import annotations
@@ -18,16 +16,10 @@ from pathlib import Path
 import ezdxf
 
 from . import __version__
-from .core import DEFAULT_OPTIMAL_MATCH_LIMIT, diff_documents
+from .core import diff_documents
 from .io_utils import SUPPORTED_DXF_VERSIONS, UnsupportedFileFormat, load_document, save_document
-from .render import build_diff_document, render_to_file
-from .report import (
-    format_text_report,
-    lopsided_warning_text,
-    oversized_groups_text,
-    to_dict,
-    unbounded_groups_text,
-)
+from .render import build_diff_document
+from .report import format_text_report, lopsided_warning_text, to_dict
 
 
 def _split_csv(value):
@@ -47,8 +39,8 @@ _PROGRESS_TEMPLATES = {
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
         prog="dxfdiff",
-        description="Graphical diff for DXF drawings: highlights added, "
-        "removed and modified geometry between two .dxf files.",
+        description="Diff for DXF drawings: highlights added and "
+        "removed geometry between two .dxf files.",
     )
     parser.add_argument("--version", action="version", version=f"%(prog)s {__version__}")
     sub = parser.add_subparsers(dest="command")
@@ -63,8 +55,6 @@ def build_parser() -> argparse.ArgumentParser:
         help="Write the diff result as a .dxf or .dwg file "
         "(.dwg requires the ODA File Converter)",
     )
-    compare.add_argument("--png", type=Path, help="Render the diff result to a PNG image")
-    compare.add_argument("--svg", type=Path, help="Render the diff result to an SVG image")
     compare.add_argument(
         "--overlay",
         action="store_true",
@@ -89,36 +79,6 @@ def build_parser() -> argparse.ArgumentParser:
         type=int,
         default=4,
         help="Decimal places used when comparing coordinates (default: 4)",
-    )
-    compare.add_argument(
-        "--max-move-distance",
-        type=float,
-        default=None,
-        help="Max centroid distance to still pair an entity as 'modified' "
-        "instead of separate 'removed'+'added' (default: auto, "
-        "10%% of the drawing's bounding-box diagonal)",
-    )
-    compare.add_argument(
-        "--matching",
-        choices=["greedy", "optimal", "none"],
-        default="optimal",
-        help="How leftover entities of the same type+layer are paired up as "
-        "'modified': 'optimal' (default) finds the globally minimum-cost "
-        "pairing (Hungarian algorithm); 'greedy' reproduces the original "
-        "cheapest-edge-first heuristic, for A/B comparison or a regression "
-        "workaround; 'none' skips pairing entirely, so every leftover is "
-        "reported as removed/added and nothing is ever 'modified' - much "
-        "cheaper if you only care about additions/removals, not moves/edits",
-    )
-    compare.add_argument(
-        "--optimal-match-limit",
-        type=int,
-        default=DEFAULT_OPTIMAL_MATCH_LIMIT,
-        help=f"With --matching optimal, per-component entity count above which "
-        f"dxfdiff falls back to greedy matching for just that component instead "
-        f"of solving it exactly (default: {DEFAULT_OPTIMAL_MATCH_LIMIT}); a "
-        f"warning naming the affected group is printed/reported when this "
-        f"triggers",
     )
     compare.add_argument("--layers", type=str, help="Comma-separated list of layers to include")
     compare.add_argument(
@@ -148,13 +108,7 @@ def build_parser() -> argparse.ArgumentParser:
     compare.add_argument(
         "--no-unchanged",
         action="store_true",
-        help="Omit unchanged geometry from the DXF/image output (summary is unaffected)",
-    )
-    compare.add_argument(
-        "--hide",
-        type=str,
-        help="Comma-separated diff categories to hide in the rendered image only: "
-        "unchanged,removed,added,modified_old,modified_new",
+        help="Omit unchanged geometry from the DXF output (summary is unaffected)",
     )
     compare.add_argument(
         "--hide-layers",
@@ -162,10 +116,8 @@ def build_parser() -> argparse.ArgumentParser:
         help="Comma-separated diff categories whose DIFF_* layer is turned off by "
         "default in the exported -o/--output DXF/DWG file, instead of visible - "
         "entities stay in the file either way, a CAD viewer can toggle the layer "
-        "back on: unchanged,removed,added,modified_old,modified_new",
+        "back on: unchanged,removed,added",
     )
-    compare.add_argument("--dpi", type=int, default=200, help="Raster export resolution")
-    compare.add_argument("--bg", type=str, default="#FFFFFF", help="Background color of images")
     compare.add_argument("--json", type=Path, help="Write a machine-readable JSON report")
     compare.add_argument(
         "--max-list", type=int, default=25, help="Max items listed per category in the console"
@@ -176,10 +128,6 @@ def build_parser() -> argparse.ArgumentParser:
         action="store_true",
         help="Exit with status 1 if any differences were found (useful in CI)",
     )
-
-    gui = sub.add_parser("gui", help="Launch the graphical interface")
-    gui.add_argument("old", nargs="?", type=Path, help="Optional old .dxf/.dwg file to preload")
-    gui.add_argument("new", nargs="?", type=Path, help="Optional new .dxf/.dwg file to preload")
 
     return parser
 
@@ -215,29 +163,22 @@ def run_compare(args) -> int:
         old_doc,
         new_doc,
         precision=args.precision,
-        max_move_distance=args.max_move_distance,
         layers=layers,
         ignore_layers=ignore_layers,
         entity_types=entity_types,
         ignore_entity_types=ignore_entity_types,
         include_paperspace=args.include_paperspace,
         explode_blocks=args.explode_blocks,
-        matching=args.matching,
-        optimal_match_limit=args.optimal_match_limit,
     )
 
     warning_text = lopsided_warning_text(result)
     if warning_text:
         print(f"warning: {warning_text}", file=sys.stderr)
-    for warning_text in oversized_groups_text(result):
-        print(f"warning: {warning_text}", file=sys.stderr)
-    for warning_text in unbounded_groups_text(result):
-        print(f"warning: {warning_text}", file=sys.stderr)
 
     if not args.quiet:
         print(format_text_report(result, max_items=args.max_list))
 
-    if args.output or args.png or args.svg:
+    if args.output:
         target_doc = build_diff_document(
             result,
             old_doc,
@@ -262,24 +203,6 @@ def run_compare(args) -> int:
             if not args.quiet:
                 print(f"\nDiff file written to {args.output}")
 
-        if args.png or args.svg:
-            from .render import status_layer_filter
-
-            hidden = _split_csv(args.hide)
-            filter_func = status_layer_filter(hidden) if hidden else None
-            if args.png:
-                render_to_file(
-                    target_doc, args.png, dpi=args.dpi, bg=args.bg, filter_func=filter_func
-                )
-                if not args.quiet:
-                    print(f"Diff image written to {args.png}")
-            if args.svg:
-                render_to_file(
-                    target_doc, args.svg, dpi=args.dpi, bg=args.bg, filter_func=filter_func
-                )
-                if not args.quiet:
-                    print(f"Diff image written to {args.svg}")
-
     if args.json:
         report = to_dict(result, str(args.old), str(args.new), args.precision)
         args.json.parent.mkdir(parents=True, exist_ok=True)
@@ -292,32 +215,16 @@ def run_compare(args) -> int:
     return 0
 
 
-def run_gui(args) -> int:
-    from .gui import launch
-
-    launch(old_path=args.old, new_path=args.new)
-    return 0
-
-
 def main(argv=None) -> int:
     argv = sys.argv[1:] if argv is None else list(argv)
 
-    if not argv:
-        # No arguments at all: launch the GUI for convenience (e.g. double-click).
-        from .gui import launch
-
-        launch()
-        return 0
-
     # Allow the subcommand to be omitted: `dxfdiff old.dxf new.dxf`
-    if argv[0] not in ("compare", "gui", "-h", "--help", "--version"):
+    if argv[0] not in ("compare", "-h", "--help", "--version"):
         argv = ["compare"] + argv
 
     parser = build_parser()
     args = parser.parse_args(argv)
 
-    if args.command == "gui":
-        return run_gui(args)
     if args.command == "compare":
         return run_compare(args)
 

@@ -1,9 +1,7 @@
-"""Build a color-coded diff DXF document from a DiffResult, and render
-it (or any DXF layout) to a raster/vector image."""
+"""Build a color-coded diff DXF document from a DiffResult."""
 
 from __future__ import annotations
 
-from pathlib import Path
 from typing import Optional
 
 import ezdxf
@@ -14,30 +12,20 @@ from ezdxf.document import Drawing
 from .core import DiffResult
 
 # AutoCAD Color Index per diff status. Chosen to read like a classic
-# text diff: red = removed, green = added, orange/cyan pair = modified
-# (old vs. new), dim gray = unchanged context.
+# text diff: red = removed, green = added, dim gray = unchanged context.
 STATUS_STYLE = {
     "unchanged": {"layer": "DIFF_UNCHANGED", "color": 9, "linetype": "CONTINUOUS"},
     "removed": {"layer": "DIFF_REMOVED", "color": 1, "linetype": "DASHED"},
     "added": {"layer": "DIFF_ADDED", "color": 3, "linetype": "CONTINUOUS"},
-    "modified_old": {"layer": "DIFF_MODIFIED_OLD", "color": 30, "linetype": "DASHED"},
-    "modified_new": {"layer": "DIFF_MODIFIED_NEW", "color": 4, "linetype": "CONTINUOUS"},
 }
-
-LEGEND = [
-    ("Unchanged", STATUS_STYLE["unchanged"]["color"]),
-    ("Removed (old only)", STATUS_STYLE["removed"]["color"]),
-    ("Added (new only)", STATUS_STYLE["added"]["color"]),
-    ("Modified - old", STATUS_STYLE["modified_old"]["color"]),
-    ("Modified - new", STATUS_STYLE["modified_new"]["color"]),
-]
 
 
 def _ensure_layers(doc: Drawing, statuses) -> None:
     """Create (or restyle) only the DIFF_* layers actually needed for
     this diff - a status with no entities at all (e.g. no "removed" in
     this comparison) gets no layer, instead of every export always
-    carrying all 5 layers regardless of whether anything uses them."""
+    instead of every export always
+    carrying every layer regardless of whether anything uses them."""
     for status in statuses:
         style = STATUS_STYLE[status]
         if style["layer"] in doc.layers:
@@ -244,7 +232,7 @@ def _duplicate_within(target: Drawing, entity, target_layout, status: str):
 def _add_new_doc_entity(
     target: Drawing, importer_new: Importer, entity, target_layout, status: str, overlay: bool
 ):
-    """Place a new_doc-sourced entity (added/modified_new) onto its
+    """Place a new_doc-sourced entity (added) onto its
     DIFF_* layer.
 
     In overlay mode, `target` already started as a full clone of
@@ -282,10 +270,10 @@ def build_diff_document(
 
     overlay=True: start from a full, independent copy of `new_doc` -
     every layer, block, style and entity it has is preserved as-is -
-    and only *add* to it: removed/modified_old entities (which don't
+    and only *add* to it: removed entities (which don't
     exist in the new file at all) are imported from `old_doc` onto
-    their DIFF_* layers, and added/modified_new entities get an
-    additional highlighted copy on their DIFF_* layer alongside the
+    their DIFF_* layers, and added entities get an
+    additional highlighted copy on their DIFF_ADDED layer alongside the
     original already sitting on its native layer. Unchanged entities
     need no extra copy - they're already present natively. The result:
     turning off the DIFF_* layers in a CAD viewer shows exactly the new
@@ -313,9 +301,6 @@ def build_diff_document(
         used_statuses.add("removed")
     if diff_result.added:
         used_statuses.add("added")
-    if diff_result.modified:
-        used_statuses.add("modified_old")
-        used_statuses.add("modified_new")
 
     _ensure_layers(target, used_statuses)
     msp = target.modelspace()
@@ -332,10 +317,6 @@ def build_diff_document(
 
     for e in diff_result.added:
         _add_new_doc_entity(target, importer_new, e, msp, "added", overlay)
-
-    for old_e, new_e in diff_result.modified:
-        _import_and_style(importer_old, old_e, msp, "modified_old")
-        _add_new_doc_entity(target, importer_new, new_e, msp, "modified_new", overlay)
 
     importer_old.finalize()
     importer_new.finalize()
@@ -377,56 +358,10 @@ def hide_layers(doc: Drawing, hidden_statuses) -> None:
 def with_hidden_layers(doc: Drawing, hidden_statuses) -> Drawing:
     """Independent copy of `doc` with the given DIFF_* layers turned
     off - the original `doc` is left untouched, so it's still safe to
-    render images or export again from it afterward without the
-    layers being unexpectedly hidden there too."""
+    export again from it afterward without the layers being
+    unexpectedly hidden there too."""
     if not hidden_statuses:
         return doc
     target = _clone_document(doc)
     hide_layers(target, hidden_statuses)
     return target
-
-
-def status_layer_filter(hidden_statuses):
-    """Build a filter_func (for Frontend.draw_layout / qsave) that hides
-    entities belonging to the given diff statuses, identified by the
-    DIFF_* layer they were placed on. `hidden_statuses` is an iterable
-    of keys from STATUS_STYLE, e.g. {"unchanged", "modified_old"}."""
-    hidden_layers = {STATUS_STYLE[s]["layer"] for s in hidden_statuses if s in STATUS_STYLE}
-    if not hidden_layers:
-        return None
-    return lambda entity: entity.dxf.layer not in hidden_layers
-
-
-def render_to_file(
-    doc: Drawing, path, dpi: int = 200, bg: str = "#FFFFFF", filter_func=None
-) -> None:
-    """Render a document's modelspace to PNG/SVG/PDF (format is taken
-    from the file extension)."""
-    from ezdxf.addons.drawing.matplotlib import qsave
-
-    Path(path).parent.mkdir(parents=True, exist_ok=True)
-    qsave(doc.modelspace(), str(path), dpi=dpi, bg=bg, filter_func=filter_func)
-
-
-def render_to_axes(doc: Drawing, ax, bg: str = "#FFFFFF", filter_func=None) -> None:
-    """Render a document's modelspace onto an existing matplotlib Axes,
-    used by the GUI to embed the diff view in a canvas."""
-    from ezdxf.addons.drawing import RenderContext, Frontend
-    from ezdxf.addons.drawing.matplotlib import MatplotlibBackend
-    from ezdxf.addons.drawing.properties import LayoutProperties
-
-    ctx = RenderContext(doc)
-    layout_properties = LayoutProperties.from_layout(doc.modelspace())
-    if bg is not None:
-        layout_properties.set_colors(bg)
-    # adjust_figure=False: keep the embedding Figure at its own size
-    # (fills the Tk canvas widget) instead of shrinking it to match the
-    # drawing's aspect ratio, which would leave the render pinned small
-    # in a corner of the widget.
-    backend = MatplotlibBackend(ax, adjust_figure=False)
-    Frontend(ctx, backend).draw_layout(
-        doc.modelspace(),
-        finalize=True,
-        layout_properties=layout_properties,
-        filter_func=filter_func,
-    )

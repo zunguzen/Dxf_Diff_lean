@@ -216,3 +216,9 @@ __marimo__/
 
 # Streamlit
 .streamlit/secrets.toml
+
+# dxfdiff local
+/task.py
+/examples/room_old.dxf
+/examples/room_new.dxf
+/examples/room_diff.*

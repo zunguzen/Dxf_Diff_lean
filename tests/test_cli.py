@@ -3,7 +3,6 @@ import json
 import ezdxf
 
 from dxfdiff.cli import main
-from dxfdiff.render import status_layer_filter
 
 
 def _write_fixtures(tmp_path):
@@ -26,7 +25,6 @@ def _write_fixtures(tmp_path):
 def test_cli_compare_writes_outputs(tmp_path, capsys):
     old_path, new_path = _write_fixtures(tmp_path)
     out_dxf = tmp_path / "diff.dxf"
-    out_png = tmp_path / "diff.png"
     out_json = tmp_path / "report.json"
 
     exit_code = main(
@@ -36,8 +34,6 @@ def test_cli_compare_writes_outputs(tmp_path, capsys):
             str(new_path),
             "-o",
             str(out_dxf),
-            "--png",
-            str(out_png),
             "--json",
             str(out_json),
         ]
@@ -45,53 +41,46 @@ def test_cli_compare_writes_outputs(tmp_path, capsys):
 
     assert exit_code == 0
     assert out_dxf.exists()
-    assert out_png.exists()
     assert out_json.exists()
 
     report = json.loads(out_json.read_text())
-    assert report["summary"]["added"] == 1
-    assert report["summary"]["modified"] == 1
+    assert report["summary"] == {"unchanged": 1, "removed": 1, "added": 2}
 
     captured = capsys.readouterr()
     assert "DXF diff summary" in captured.out
 
 
-def test_cli_hide_layers_turns_off_layer_in_output_but_not_png(tmp_path):
-    import numpy as np
-    from PIL import Image
-
+def test_cli_hide_layers_turns_off_layer_in_output(tmp_path):
     old_path, new_path = _write_fixtures(tmp_path)
 
-    def _run(hide_layers_flag):
-        out_dxf = tmp_path / f"diff_{hide_layers_flag}.dxf"
-        out_png = tmp_path / f"diff_{hide_layers_flag}.png"
-        args = [
-            "compare",
-            str(old_path),
-            str(new_path),
-            "-o",
-            str(out_dxf),
-            "--png",
-            str(out_png),
-            "-q",
-        ]
-        if hide_layers_flag:
-            args += ["--hide-layers", "added"]
-        assert main(args) == 0
-        return out_dxf, out_png
+    plain_out = tmp_path / "diff_plain.dxf"
+    assert main(["compare", str(old_path), str(new_path), "-o", str(plain_out), "-q"]) == 0
+    hidden_out = tmp_path / "diff_hidden.dxf"
+    assert (
+        main(
+            [
+                "compare",
+                str(old_path),
+                str(new_path),
+                "-o",
+                str(hidden_out),
+                "--hide-layers",
+                "added",
+                "-q",
+            ]
+        )
+        == 0
+    )
 
-    plain_dxf, plain_png = _run(False)
-    hidden_dxf, hidden_png = _run(True)
+    assert not ezdxf.readfile(plain_out).layers.get("DIFF_ADDED").is_off()
+    assert ezdxf.readfile(hidden_out).layers.get("DIFF_ADDED").is_off()
 
-    assert not ezdxf.readfile(plain_dxf).layers.get("DIFF_ADDED").is_off()
-    assert ezdxf.readfile(hidden_dxf).layers.get("DIFF_ADDED").is_off()
-
-    # --hide-layers must not leak into the PNG - it only affects the
-    # exported DXF/DWG file, images are independently controlled by --hide
-    def _non_white(path):
-        return (np.array(Image.open(path).convert("L")) < 250).sum()
-
-    assert _non_white(plain_png) == _non_white(hidden_png)
+    # entities stay in the file either way - only visibility changes
+    plain = ezdxf.readfile(plain_out).modelspace()
+    hidden = ezdxf.readfile(hidden_out).modelspace()
+    assert len([e for e in hidden if e.dxf.layer == "DIFF_ADDED"]) == len(
+        [e for e in plain if e.dxf.layer == "DIFF_ADDED"]
+    )
 
 
 def test_cli_shorthand_without_subcommand(tmp_path):
@@ -132,7 +121,6 @@ def test_cli_explode_blocks_reveals_change_hidden_in_block(tmp_path):
         "unchanged": 1,
         "removed": 0,
         "added": 0,
-        "modified": 0,
     }
 
     exploded_json = tmp_path / "exploded.json"
@@ -149,9 +137,8 @@ def test_cli_explode_blocks_reveals_change_hidden_in_block(tmp_path):
     )
     assert json.loads(exploded_json.read_text())["summary"] == {
         "unchanged": 0,
-        "removed": 0,
-        "added": 0,
-        "modified": 1,
+        "removed": 1,
+        "added": 1,
     }
 
 
@@ -171,12 +158,12 @@ def test_cli_overlay_preserves_new_file_structure(tmp_path):
     assert exit_code == 0
     overlay_doc = ezdxf.readfile(str(overlay_out))
     # overlay mode has every native new-file entity (3) plus highlighted
-    # duplicates for added/modified_new (2), versus the minimal default
-    # output which only ever contains one copy of each classified entity
+    # duplicates for added (2), versus the minimal default output which
+    # only ever contains one copy of each classified entity
     assert len(overlay_doc.modelspace()) > default_entity_count
 
-    f = status_layer_filter({"removed", "added", "modified_old", "modified_new", "unchanged"})
-    visible_types = sorted(e.dxftype() for e in overlay_doc.modelspace() if f(e))
+    visible = [e for e in overlay_doc.modelspace() if not e.dxf.layer.startswith("DIFF_")]
+    visible_types = sorted(e.dxftype() for e in visible)
     assert visible_types == ["CIRCLE", "LINE", "LINE"]  # exactly new.dxf's own 3 entities
 
 

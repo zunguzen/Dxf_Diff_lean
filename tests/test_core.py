@@ -1,14 +1,7 @@
 import ezdxf
-import pytest
-
-import math
-import random
 
 from dxfdiff.core import (
-    UNBOUNDED_GROUP_WARN_THRESHOLD,
-    _generate_candidates,
     diff_documents,
-    diff_entities,
     entity_signature,
     extract_entities,
 )
@@ -28,7 +21,7 @@ def test_identical_documents_are_all_unchanged():
     result = diff_documents(old, new)
 
     assert result.is_identical
-    assert result.counts() == {"unchanged": 1, "removed": 0, "added": 0, "modified": 0}
+    assert result.counts() == {"unchanged": 1, "removed": 0, "added": 0}
 
 
 def test_added_entity_detected():
@@ -54,7 +47,7 @@ def test_removed_entity_detected():
     assert result.counts()["added"] == 0
 
 
-def test_moved_entity_is_modified_not_add_and_remove():
+def test_moved_entity_is_removed_and_added():
     old, old_msp = _doc()
     new, new_msp = _doc()
     old_msp.add_line((0, 0), (10, 0), dxfattribs={"layer": "WALLS"})
@@ -62,10 +55,10 @@ def test_moved_entity_is_modified_not_add_and_remove():
 
     result = diff_documents(old, new)
 
-    assert result.counts() == {"unchanged": 0, "removed": 0, "added": 0, "modified": 1}
+    assert result.counts() == {"unchanged": 0, "removed": 1, "added": 1}
 
 
-def test_text_content_change_is_modified():
+def test_text_content_change_is_removed_and_added():
     old, old_msp = _doc()
     new, new_msp = _doc()
     old_msp.add_text("Hello", dxfattribs={"insert": (0, 0)})
@@ -73,10 +66,11 @@ def test_text_content_change_is_modified():
 
     result = diff_documents(old, new)
 
-    assert result.counts()["modified"] == 1
-    old_e, new_e = result.modified[0]
-    assert old_e.dxf.text == "Hello"
-    assert new_e.dxf.text == "Hello World"
+    assert result.counts() == {"unchanged": 0, "removed": 1, "added": 1}
+    removed = [e for e in result.removed]
+    added = [e for e in result.added]
+    assert removed[0].dxf.text == "Hello"
+    assert added[0].dxf.text == "Hello World"
 
 
 def test_duplicate_entities_multiset_matching():
@@ -91,7 +85,7 @@ def test_duplicate_entities_multiset_matching():
 
     # two of the three identical lines match as unchanged, one is left over
     assert result.counts()["unchanged"] == 2
-    assert result.counts()["removed"] + result.counts()["modified"] == 1
+    assert result.counts()["removed"] == 1
 
 
 def test_precision_tolerance_absorbs_tiny_float_noise():
@@ -163,75 +157,6 @@ def test_ignore_entity_types_does_not_affect_other_types():
     result = diff_documents(old, new, ignore_entity_types=["HATCH"])
 
     assert result.counts()["removed"] == 1  # the circle is still compared
-
-
-def test_max_move_distance_splits_far_apart_entities():
-    old, old_msp = _doc()
-    new, new_msp = _doc()
-    old_msp.add_circle((0, 0), 5, dxfattribs={"layer": "0"})
-    new_msp.add_circle((1000, 1000), 5, dxfattribs={"layer": "0"})
-
-    result = diff_documents(old, new, max_move_distance=10)
-
-    assert result.counts() == {"unchanged": 0, "removed": 1, "added": 1, "modified": 0}
-
-
-# --------------------------------------------------------------------------
-# _generate_candidates (KD-tree candidate generation)
-# --------------------------------------------------------------------------
-
-
-def _brute_force_candidates(old_centers, new_centers, max_move_distance):
-    return sorted(
-        (round(math.dist(oc, nc), 9), oi, ni)
-        for oi, oc in enumerate(old_centers)
-        for ni, nc in enumerate(new_centers)
-        if max_move_distance is None or math.dist(oc, nc) <= max_move_distance
-    )
-
-
-def test_generate_candidates_includes_pair_exactly_at_cutoff():
-    old_centers = [(0.0, 0.0, 0.0)]
-    new_centers = [(3.0, 4.0, 0.0)]  # distance is exactly 5.0
-
-    candidates = _generate_candidates(old_centers, new_centers, 5.0)
-
-    assert candidates == [(5.0, 0, 0)]
-
-
-def test_generate_candidates_excludes_pair_just_beyond_cutoff():
-    old_centers = [(0.0, 0.0, 0.0)]
-    new_centers = [(3.0, 4.0, 0.0)]  # distance is exactly 5.0
-
-    candidates = _generate_candidates(old_centers, new_centers, 4.999999)
-
-    assert candidates == []
-
-
-def test_generate_candidates_matches_brute_force_enumeration():
-    """KD-tree-based candidate generation must find exactly the same
-    pairs as the naive nested-loop it replaced, for both a finite
-    cutoff and the unbounded (None/inf) fallback path."""
-    rng = random.Random(42)
-    old_centers = [(rng.uniform(0, 20), rng.uniform(0, 20), 0.0) for _ in range(40)]
-    new_centers = [(rng.uniform(0, 20), rng.uniform(0, 20), 0.0) for _ in range(35)]
-
-    for cutoff in (0.0, 1.5, 5.0, 100.0, None, math.inf):
-        got = sorted(
-            (round(d, 9), oi, ni)
-            for d, oi, ni in _generate_candidates(old_centers, new_centers, cutoff)
-        )
-        expected = _brute_force_candidates(old_centers, new_centers, cutoff)
-        assert got == expected, f"mismatch at cutoff={cutoff}"
-
-
-def test_generate_candidates_unbounded_cutoff_returns_full_cross_product():
-    old_centers = [(0.0, 0.0, 0.0), (10.0, 10.0, 0.0)]
-    new_centers = [(0.0, 0.0, 0.0), (1000.0, 1000.0, 0.0)]
-
-    for cutoff in (None, math.inf):
-        candidates = _generate_candidates(old_centers, new_centers, cutoff)
-        assert len(candidates) == len(old_centers) * len(new_centers)
 
 
 def test_signature_ignores_handle_differs_by_geometry():
@@ -328,12 +253,13 @@ def test_explode_blocks_reveals_change_inside_block_definition():
     # atomic: the INSERT itself is identical (same block name/position), so the
     # change hidden inside the block definition is invisible
     atomic = diff_documents(old, new)
-    assert atomic.counts() == {"unchanged": 1, "removed": 0, "added": 0, "modified": 0}
+    assert atomic.counts() == {"unchanged": 1, "removed": 0, "added": 0}
 
-    # exploded: the circle's radius change is now visible as "modified"
+    # exploded: the circle's radius change is now visible as removed+added
     exploded = diff_documents(old, new, explode_blocks=True)
-    assert exploded.counts() == {"unchanged": 0, "removed": 0, "added": 0, "modified": 1}
-    old_e, new_e = exploded.modified[0]
+    assert exploded.counts() == {"unchanged": 0, "removed": 1, "added": 1}
+    old_e = exploded.removed[0]
+    new_e = exploded.added[0]
     assert old_e.dxftype() == "CIRCLE" and old_e.dxf.radius == 1
     assert new_e.dxftype() == "CIRCLE" and new_e.dxf.radius == 1.5
 
@@ -394,202 +320,33 @@ def test_explode_blocks_respects_layer_filter_on_exploded_geometry():
     assert [e.dxf.layer for e in entities] == ["KEEP"]
 
 
-# --------------------------------------------------------------------------
-# Optimal (Hungarian) matching
-# --------------------------------------------------------------------------
 
 
-def _lockstep_shift_docs():
-    """Two entities shifted upward together by 0.9 in lockstep - the
-    canonical case where greedy edge-sorted matching commits to the
-    single cheapest edge (B->A', distance 0.1) and gets stuck with the
-    much worse leftover pairing (A->B', distance 1.9), while the
-    globally optimal pairing is A->A' + B->B' (distance 0.9 each,
-    total 1.8 vs greedy's 2.0)."""
+def test_lockstep_shift_reports_all_four_entities():
+    """Two entities shifted together still produce no pairing at all:
+    both old copies are removed and both new copies are added."""
     old, old_msp = _doc()
     new, new_msp = _doc()
     old_msp.add_circle((0, 0), 1.0)
     old_msp.add_circle((0, 1), 1.0)
     new_msp.add_circle((0, 0.9), 1.0)
     new_msp.add_circle((0, 1.9), 1.0)
-    return old, new
+
+    result = diff_documents(old, new)
+
+    assert result.counts() == {"unchanged": 0, "removed": 2, "added": 2}
+    assert sorted(round(e.dxf.center.y, 2) for e in result.removed) == [0.0, 1.0]
+    assert sorted(round(e.dxf.center.y, 2) for e in result.added) == [0.9, 1.9]
 
 
-def _pairing_by_y(result):
-    return sorted(
-        (round(o.dxf.center.y, 2), round(n.dxf.center.y, 2)) for o, n in result.modified
-    )
-
-
-def test_optimal_matching_recovers_lockstep_shift():
-    old, new = _lockstep_shift_docs()
-
-    result = diff_documents(old, new, matching="optimal", max_move_distance=100)
-
-    assert _pairing_by_y(result) == [(0.0, 0.9), (1.0, 1.9)]
-
-
-def test_greedy_matching_still_reproduces_original_suboptimal_pairing():
-    old, new = _lockstep_shift_docs()
-
-    result = diff_documents(old, new, matching="greedy", max_move_distance=100)
-
-    assert _pairing_by_y(result) == [(0.0, 1.9), (1.0, 0.9)]
-
-
-def test_optimal_is_the_default_matching_mode():
-    old, new = _lockstep_shift_docs()
-
-    result = diff_documents(old, new, max_move_distance=100)
-
-    assert _pairing_by_y(result) == [(0.0, 0.9), (1.0, 1.9)]
-
-
-def test_optimal_matching_respects_max_move_distance_cutoff():
-    old, old_msp = _doc()
-    new, new_msp = _doc()
-    old_msp.add_circle((0, 0), 5, dxfattribs={"layer": "0"})
-    new_msp.add_circle((1000, 1000), 5, dxfattribs={"layer": "0"})
-
-    result = diff_documents(old, new, matching="optimal", max_move_distance=10)
-
-    assert result.counts() == {"unchanged": 0, "removed": 1, "added": 1, "modified": 0}
-
-
-def test_optimal_matching_unequal_group_sizes():
-    old, old_msp = _doc()
-    new, new_msp = _doc()
-    for x in range(3):
-        old_msp.add_circle((x * 10, 0), 1.0)
-    for x in range(5):
-        new_msp.add_circle((x * 10, 0.1), 1.0)
-
-    result = diff_documents(old, new, matching="optimal", max_move_distance=1)
-
-    counts = result.counts()
-    assert counts["modified"] == 3
-    assert counts["removed"] == 0
-    assert counts["added"] == 2
-
-
-def test_optimal_matching_matches_greedy_on_simple_fixtures():
-    """With no ties/adversarial ordering, optimal and greedy should
-    agree - the algorithms only diverge on genuinely adversarial cases
-    like the lockstep shift above."""
-    old, old_msp = _doc()
-    new, new_msp = _doc()
-    old_msp.add_line((0, 0), (10, 0), dxfattribs={"layer": "WALLS"})
-    new_msp.add_line((0, 1), (10, 1), dxfattribs={"layer": "WALLS"})
-
-    optimal_result = diff_documents(old, new, matching="optimal")
-    greedy_result = diff_documents(old, new, matching="greedy")
-
-    assert optimal_result.counts() == greedy_result.counts() == {
-        "unchanged": 0,
-        "removed": 0,
-        "added": 0,
-        "modified": 1,
-    }
-
-
-def test_matching_none_reports_leftovers_as_removed_and_added_not_modified():
-    old, new = _lockstep_shift_docs()
-
-    result = diff_documents(old, new, matching="none", max_move_distance=100)
-
-    assert result.counts() == {"unchanged": 0, "removed": 2, "added": 2, "modified": 0}
-
-
-def test_matching_none_still_detects_unchanged_entities():
-    # exact-signature matching happens before the matching-mode branch,
-    # so it's unaffected by matching="none".
+def test_removed_and_added_detected_alongside_unchanged():
     old, old_msp = _doc()
     new, new_msp = _doc()
     old_msp.add_line((0, 0), (10, 0))
     new_msp.add_line((0, 0), (10, 0))
     old_msp.add_circle((5, 5), 1)  # only in old -> removed
-    new_msp.add_circle((5, 5.05), 1)  # only in new -> added (not paired as modified)
+    new_msp.add_circle((5, 5.05), 1)  # only in new -> added
 
-    result = diff_documents(old, new, matching="none")
+    result = diff_documents(old, new)
 
-    assert result.counts() == {"unchanged": 1, "removed": 1, "added": 1, "modified": 0}
-
-
-def test_matching_none_never_triggers_oversized_or_unbounded_warnings():
-    old, old_msp = _doc()
-    new, new_msp = _doc()
-    for i in range(400):
-        old_msp.add_circle((i, 0), 0.1, dxfattribs={"layer": "GRID"})
-        new_msp.add_circle((i, 1), 0.1, dxfattribs={"layer": "GRID"})
-
-    result = diff_documents(
-        old, new, matching="none", max_move_distance=math.inf, optimal_match_limit=1
-    )
-
-    assert result.oversized_groups == []
-    assert result.unbounded_groups == []
-    assert result.counts() == {"unchanged": 0, "removed": 400, "added": 400, "modified": 0}
-
-
-def test_oversized_component_falls_back_to_greedy_with_warning():
-    # All old/new circles mutually within max_move_distance of each other,
-    # so the whole group forms a single connected component in the
-    # eligibility graph, larger than optimal_match_limit.
-    old, old_msp = _doc()
-    new, new_msp = _doc()
-    n = 6
-    for x in range(n):
-        old_msp.add_circle((x, 0), 1.0, dxfattribs={"layer": "GRID"})
-        new_msp.add_circle((x, 0.3), 1.0, dxfattribs={"layer": "GRID"})
-
-    result = diff_documents(
-        old, new, matching="optimal", max_move_distance=20, optimal_match_limit=2
-    )
-
-    assert result.counts()["modified"] == n
-    assert result.oversized_groups == [("CIRCLE", "GRID", n)]
-
-
-def test_oversized_component_fallback_not_triggered_below_limit():
-    old, new = _lockstep_shift_docs()
-
-    result = diff_documents(
-        old, new, matching="optimal", max_move_distance=100, optimal_match_limit=500
-    )
-
-    assert result.oversized_groups == []
-
-
-def test_unbounded_cutoff_warns_for_large_group():
-    # side length large enough that old_count * new_count clears
-    # UNBOUNDED_GROUP_WARN_THRESHOLD
-    side = int(UNBOUNDED_GROUP_WARN_THRESHOLD**0.5) + 5
-    old, old_msp = _doc()
-    new, new_msp = _doc()
-    for i in range(side):
-        old_msp.add_circle((i, 0), 0.1, dxfattribs={"layer": "GRID"})
-        new_msp.add_circle((i, 1), 0.1, dxfattribs={"layer": "GRID"})
-
-    result = diff_documents(old, new, matching="greedy", max_move_distance=math.inf)
-
-    assert result.unbounded_groups == [("CIRCLE", "GRID", side, side)]
-
-
-def test_unbounded_cutoff_no_warning_for_small_group():
-    old, old_msp = _doc()
-    new, new_msp = _doc()
-    for i in range(10):
-        old_msp.add_circle((i, 0), 0.1, dxfattribs={"layer": "GRID"})
-        new_msp.add_circle((i, 1), 0.1, dxfattribs={"layer": "GRID"})
-
-    result = diff_documents(old, new, matching="greedy", max_move_distance=math.inf)
-
-    assert result.unbounded_groups == []
-
-
-def test_unbounded_cutoff_no_warning_with_finite_cutoff():
-    old, new = _lockstep_shift_docs()
-
-    result = diff_documents(old, new, matching="greedy", max_move_distance=100)
-
-    assert result.unbounded_groups == []
+    assert result.counts() == {"unchanged": 1, "removed": 1, "added": 1}
