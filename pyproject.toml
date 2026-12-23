@@ -3,9 +3,9 @@ requires = ["setuptools>=68"]
 build-backend = "setuptools.build_meta"
 
 [project]
-name = "dxfdiff"
+name = "dxfdiff-lean"
 version = "0.1.0"
-description = "Graphical diff tool for DXF drawings, highlighting added/removed/modified geometry."
+description = "Lean diff tool for DXF drawings, highlighting added/removed geometry between two files."
 readme = "README.md"
 requires-python = ">=3.9"
 license = { text = "MIT" }
@@ -17,7 +17,7 @@ dependencies = [
 dev = ["pytest>=7"]
 
 [project.scripts]
-dxfdiff = "dxfdiff.cli:main"
+dxfdiff-lean = "dxfdiff_lean.cli:main"
 
 [tool.setuptools.packages.find]
-include = ["dxfdiff*"]
+include = ["dxfdiff_lean*"]

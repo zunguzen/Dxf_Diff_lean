@@ -1,6 +1,6 @@
 import ezdxf
 
-from dxfdiff.core import (
+from dxfdiff_lean.core import (
     diff_documents,
     entity_signature,
     extract_entities,

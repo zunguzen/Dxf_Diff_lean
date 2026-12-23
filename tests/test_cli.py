@@ -2,7 +2,7 @@ import json
 
 import ezdxf
 
-from dxfdiff.cli import main
+from dxfdiff_lean.cli import main
 
 
 def _write_fixtures(tmp_path):
