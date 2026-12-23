@@ -158,7 +158,7 @@ folder is ever renamed).
        pre-publish path), new launcher; verified end-to-end on a sandbox copy of the
        working-folder structure (issue + no-op + launcher path); the real working folder
        is switched in slice 5.
-3. [ ] Tracked cleanup in this repo (branch `refactor/library-only`): delete
+3. [x] Tracked cleanup in this repo: delete
        `requirements.txt`; .gitignore trim; AGENTS.md split notes (harness pointer,
        release = PyPI). Site-specific files stay in the root until slice 5 - the live
        deployment still runs from here.
@@ -171,6 +171,11 @@ folder is ever renamed).
 
 ## Changes during implementation
 
+- 2026-12-23, slice 3: done on the existing `refactor/rename-to-dxfdiff` branch instead of a
+  separate `refactor/library-only` branch - one library-side branch/PR for the whole split
+  (global rule: one branch/PR per job); Archi_task keeps its own branch. The .gitignore also
+  gained machine-checked guards for the site files still in the root (the slice-1 `git add -A`
+  trap), to be removed with the whole block in slice 5.
 - 2026-12-23, slice 2: sandbox verification only (TASK_WORK_DIR/TASK_ROOT overrides on a
   throwaway structure) - the live folder stays on the old bundle until slice 5, so
   nothing user-visible changed yet. Verification found and fixed a wrong sentence in
