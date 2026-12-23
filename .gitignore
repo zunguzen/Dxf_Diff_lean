@@ -218,7 +218,10 @@ __marimo__/
 .streamlit/secrets.toml
 
 # dxfdiff local
-/task.py
+# Site-specific harness files still in the root until the split's live switch (slice 5);
+# they move to D:\work\dev_hub\Archi_task - remove this block then.
+/Выдать задание.cmd
+/слои.json
 /examples/room_old.dxf
 /examples/room_new.dxf
 /examples/room_diff.*
