@@ -171,6 +171,10 @@ folder is ever renamed).
 
 ## Changes during implementation
 
+- 2026-12-23, post-slice-4: CI matrix and classifiers extended to 3.13-3.15 (latest
+  stable Python; 3.16 is not released yet). `requires-python = ">=3.9"` was already
+  open-ended, so no install was ever blocked; 3.14 is additionally verified locally
+  (this machine runs 3.14.6).
 - 2026-12-23, slice 4: build output goes to a temp dir, not `dist/` - the repo's `dist/` holds
   the live portable bundle until slice 5. The first wheel-test import "failed" by resolving
   to the repo checkout - cwd shadowing (`python -c` puts the cwd first on sys.path); from a
