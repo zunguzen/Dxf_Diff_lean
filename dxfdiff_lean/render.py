@@ -255,6 +255,32 @@ def _add_new_doc_entity(
     return _import_and_style(importer_new, entity, target_layout, status)
 
 
+# dxfdiff's own output layers all start with this prefix. Entities found
+# on such layers in a source document are artifacts of a *previous* diff
+# export, not real drawing content (includes the DIFF_MODIFIED_* layers
+# written by older versions of the tool).
+_DIFF_LAYER_PREFIX = "DIFF_"
+
+
+def _purge_stale_diff_entities(doc: Drawing) -> None:
+    """Delete entities sitting on DIFF_* layers from every layout of `doc`.
+
+    Overlay mode starts from a clone of the new file; if that file was
+    itself produced by an earlier overlay export (diffed, published,
+    copied back and edited), it still carries the previous run's
+    highlighted entities on DIFF_* layers. Without this purge the fresh
+    diff stacks on top of the stale one on every re-publish. Real
+    drawing content is never touched - only the DIFF_* namespace."""
+    for layout in doc.layouts:
+        stale = [
+            e
+            for e in layout
+            if e.dxf.hasattr("layer") and e.dxf.layer.upper().startswith(_DIFF_LAYER_PREFIX)
+        ]
+        for entity in stale:
+            layout.delete_entity(entity)
+
+
 def build_diff_document(
     diff_result: DiffResult,
     old_doc: Drawing,
@@ -284,6 +310,10 @@ def build_diff_document(
     """
     if overlay:
         target = _clone_document(new_doc)
+        # Purge a previous diff's leftover DIFF_* entities so the new diff
+        # replaces the old one instead of stacking on top of it (see
+        # _purge_stale_diff_entities).
+        _purge_stale_diff_entities(target)
         # Layers new_doc already had, before any cross-document import -
         # "preserve as-is" (see docstring) applies to these even if
         # unused, but anything that shows up afterward is scrutinized
