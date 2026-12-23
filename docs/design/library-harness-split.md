@@ -149,7 +149,7 @@ folder is ever renamed).
 
 ## Slices
 
-1. [ ] Rename to `dxfdiff` in this repo (branch `refactor/rename-to-dxfdiff`): `git mv`
+1. [x] Rename to `dxfdiff` in this repo (branch `refactor/rename-to-dxfdiff`): `git mv`
        the package, pyproject, all imports in cli/tests/examples, README, AGENTS.md
        (inverted two-checkouts gotcha), reinstall editable, `python -m pytest -q`
        green, CLI smoke `dxfdiff compare examples/room_old.dxf examples/room_new.dxf`.
@@ -169,4 +169,7 @@ folder is ever renamed).
 
 ## Changes during implementation
 
-- (none yet)
+- 2026-12-23, slice 1: a first `git add -A` accidentally staged the untracked site-specific
+  root files (`Выдать задание.cmd`, `слои.json`); fixed by unstaging and amending before
+  push, and a known-gotcha against `git add -A`/`git add .` from the root was added to
+  AGENTS.md (root hosts the live deployment until slice 5).
