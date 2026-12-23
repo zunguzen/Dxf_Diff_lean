@@ -2,10 +2,8 @@
 
 Examples
 --------
-    dxfdiff old.dxf new.dxf -o diff.dxf --png diff.png
+    dxfdiff old.dxf new.dxf -o diff.dxf
     dxfdiff compare old.dxf new.dxf --json report.json --quiet
-    dxfdiff gui
-    dxfdiff gui old.dxf new.dxf
 """
 
 from __future__ import annotations
@@ -20,7 +18,7 @@ import ezdxf
 from . import __version__
 from .core import diff_documents
 from .io_utils import SUPPORTED_DXF_VERSIONS, UnsupportedFileFormat, load_document, save_document
-from .render import build_diff_document, render_to_file
+from .render import build_diff_document
 from .report import format_text_report, lopsided_warning_text, to_dict
 
 
@@ -57,8 +55,6 @@ def build_parser() -> argparse.ArgumentParser:
         help="Write the diff result as a .dxf or .dwg file "
         "(.dwg requires the ODA File Converter)",
     )
-    compare.add_argument("--png", type=Path, help="Render the diff result to a PNG image")
-    compare.add_argument("--svg", type=Path, help="Render the diff result to an SVG image")
     compare.add_argument(
         "--overlay",
         action="store_true",
@@ -112,13 +108,7 @@ def build_parser() -> argparse.ArgumentParser:
     compare.add_argument(
         "--no-unchanged",
         action="store_true",
-        help="Omit unchanged geometry from the DXF/image output (summary is unaffected)",
-    )
-    compare.add_argument(
-        "--hide",
-        type=str,
-        help="Comma-separated diff categories to hide in the rendered image only: "
-        "unchanged,removed,added",
+        help="Omit unchanged geometry from the DXF output (summary is unaffected)",
     )
     compare.add_argument(
         "--hide-layers",
@@ -128,8 +118,6 @@ def build_parser() -> argparse.ArgumentParser:
         "entities stay in the file either way, a CAD viewer can toggle the layer "
         "back on: unchanged,removed,added",
     )
-    compare.add_argument("--dpi", type=int, default=200, help="Raster export resolution")
-    compare.add_argument("--bg", type=str, default="#FFFFFF", help="Background color of images")
     compare.add_argument("--json", type=Path, help="Write a machine-readable JSON report")
     compare.add_argument(
         "--max-list", type=int, default=25, help="Max items listed per category in the console"
@@ -190,7 +178,7 @@ def run_compare(args) -> int:
     if not args.quiet:
         print(format_text_report(result, max_items=args.max_list))
 
-    if args.output or args.png or args.svg:
+    if args.output:
         target_doc = build_diff_document(
             result,
             old_doc,
@@ -214,24 +202,6 @@ def run_compare(args) -> int:
                 return 2
             if not args.quiet:
                 print(f"\nDiff file written to {args.output}")
-
-        if args.png or args.svg:
-            from .render import status_layer_filter
-
-            hidden = _split_csv(args.hide)
-            filter_func = status_layer_filter(hidden) if hidden else None
-            if args.png:
-                render_to_file(
-                    target_doc, args.png, dpi=args.dpi, bg=args.bg, filter_func=filter_func
-                )
-                if not args.quiet:
-                    print(f"Diff image written to {args.png}")
-            if args.svg:
-                render_to_file(
-                    target_doc, args.svg, dpi=args.dpi, bg=args.bg, filter_func=filter_func
-                )
-                if not args.quiet:
-                    print(f"Diff image written to {args.svg}")
 
     if args.json:
         report = to_dict(result, str(args.old), str(args.new), args.precision)

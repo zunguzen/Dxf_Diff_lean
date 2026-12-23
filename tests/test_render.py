@@ -4,8 +4,6 @@ from dxfdiff.core import diff_documents
 from dxfdiff.render import (
     build_diff_document,
     hide_layers,
-    render_to_file,
-    status_layer_filter,
     with_hidden_layers,
 )
 
@@ -69,30 +67,6 @@ def test_build_diff_document_can_omit_unchanged():
 
     layers = {e.dxf.layer for e in target.modelspace()}
     assert "DIFF_UNCHANGED" not in layers
-
-
-def test_render_to_file_writes_png(tmp_path):
-    old, new = _fixtures()
-    result = diff_documents(old, new)
-    target = build_diff_document(result, old, new)
-
-    out = tmp_path / "diff.png"
-    render_to_file(target, out)
-
-    assert out.exists()
-    assert out.stat().st_size > 0
-
-
-def test_status_layer_filter_hides_selected_categories():
-    old, new = _fixtures()
-    result = diff_documents(old, new)
-    target = build_diff_document(result, old, new)
-
-    f = status_layer_filter({"unchanged"})
-    visible = [e for e in target.modelspace() if f(e)]
-    assert all(e.dxf.layer != "DIFF_UNCHANGED" for e in visible)
-
-    assert status_layer_filter([]) is None
 
 
 def _overlay_fixtures():
@@ -164,8 +138,8 @@ def test_overlay_hiding_diff_layers_reproduces_plain_new_file():
     result = diff_documents(old, new)
     target = build_diff_document(result, old, new, overlay=True)
 
-    f = status_layer_filter({"removed", "added", "unchanged"})
-    visible = [e for e in target.modelspace() if f(e)]
+    # everything not on a DIFF_* layer is exactly the new file's own content
+    visible = [e for e in target.modelspace() if not e.dxf.layer.startswith("DIFF_")]
 
     assert {(e.dxftype(), e.dxf.layer) for e in visible} == {
         ("LINE", "WALLS"),

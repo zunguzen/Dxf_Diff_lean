@@ -1,9 +1,7 @@
-"""Build a color-coded diff DXF document from a DiffResult, and render
-it (or any DXF layout) to a raster/vector image."""
+"""Build a color-coded diff DXF document from a DiffResult."""
 
 from __future__ import annotations
 
-from pathlib import Path
 from typing import Optional
 
 import ezdxf
@@ -360,56 +358,10 @@ def hide_layers(doc: Drawing, hidden_statuses) -> None:
 def with_hidden_layers(doc: Drawing, hidden_statuses) -> Drawing:
     """Independent copy of `doc` with the given DIFF_* layers turned
     off - the original `doc` is left untouched, so it's still safe to
-    render images or export again from it afterward without the
-    layers being unexpectedly hidden there too."""
+    export again from it afterward without the layers being
+    unexpectedly hidden there too."""
     if not hidden_statuses:
         return doc
     target = _clone_document(doc)
     hide_layers(target, hidden_statuses)
     return target
-
-
-def status_layer_filter(hidden_statuses):
-    """Build a filter_func (for Frontend.draw_layout / qsave) that hides
-    entities belonging to the given diff statuses, identified by the
-    DIFF_* layer they were placed on. `hidden_statuses` is an iterable
-    of keys from STATUS_STYLE, e.g. {"unchanged", "removed"}."""
-    hidden_layers = {STATUS_STYLE[s]["layer"] for s in hidden_statuses if s in STATUS_STYLE}
-    if not hidden_layers:
-        return None
-    return lambda entity: entity.dxf.layer not in hidden_layers
-
-
-def render_to_file(
-    doc: Drawing, path, dpi: int = 200, bg: str = "#FFFFFF", filter_func=None
-) -> None:
-    """Render a document's modelspace to PNG/SVG/PDF (format is taken
-    from the file extension)."""
-    from ezdxf.addons.drawing.matplotlib import qsave
-
-    Path(path).parent.mkdir(parents=True, exist_ok=True)
-    qsave(doc.modelspace(), str(path), dpi=dpi, bg=bg, filter_func=filter_func)
-
-
-def render_to_axes(doc: Drawing, ax, bg: str = "#FFFFFF", filter_func=None) -> None:
-    """Render a document's modelspace onto an existing matplotlib Axes,
-    used by the GUI to embed the diff view in a canvas."""
-    from ezdxf.addons.drawing import RenderContext, Frontend
-    from ezdxf.addons.drawing.matplotlib import MatplotlibBackend
-    from ezdxf.addons.drawing.properties import LayoutProperties
-
-    ctx = RenderContext(doc)
-    layout_properties = LayoutProperties.from_layout(doc.modelspace())
-    if bg is not None:
-        layout_properties.set_colors(bg)
-    # adjust_figure=False: keep the embedding Figure at its own size
-    # (fills the Tk canvas widget) instead of shrinking it to match the
-    # drawing's aspect ratio, which would leave the render pinned small
-    # in a corner of the widget.
-    backend = MatplotlibBackend(ax, adjust_figure=False)
-    Frontend(ctx, backend).draw_layout(
-        doc.modelspace(),
-        finalize=True,
-        layout_properties=layout_properties,
-        filter_func=filter_func,
-    )
