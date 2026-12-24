@@ -1,4 +1,4 @@
-# dxfdiff-lean
+# dxfdiff
 
 Diff tool for `.dxf` (and `.dwg`) drawings. Compares two files and
 highlights what changed, the same way a text diff highlights changed
@@ -93,7 +93,7 @@ geometry - both are the kind of structural problem that makes a strict
 viewer flag the file for an automatic repair pass on open. As a last
 line of defense, every export also runs ezdxf's own structural audit,
 fixing anything it can fix automatically; if something remains that it
-can't fix, dxfdiff-lean prints a warning naming it rather than silently
+can't fix, dxfdiff prints a warning naming it rather than silently
 shipping a file a stricter CAD application would need to repair itself.
 
 ### File version
@@ -126,9 +126,9 @@ files work out of the box with no extra install; `.dwg` files require:
    https://www.opendesign.com/guestfiles/oda_file_converter
    (see also the [ezdxf odafc docs](https://ezdxf.readthedocs.io/en/stable/addons/odafc.html))
 2. Making sure it's on your `PATH`, or installed in its default location
-   (dxfdiff-lean/ezdxf auto-detects common install paths on Windows/Linux/macOS).
+   (dxfdiff/ezdxf auto-detects common install paths on Windows/Linux/macOS).
 
-If it's missing, dxfdiff-lean reports a clear error with the download link
+If it's missing, dxfdiff reports a clear error with the download link
 instead of crashing - everything else works fine with `.dxf`-only inputs.
 
 Both files in a comparison are converted to the **same** explicit DXF
@@ -139,7 +139,7 @@ subtly different DXF representations that look like a massive diff even
 when the drawings barely changed.
 
 If a comparison still comes back wildly lopsided (e.g. almost everything
-shows as removed and almost nothing as added/unchanged), dxfdiff-lean prints
+shows as removed and almost nothing as added/unchanged), dxfdiff prints
 a warning (and includes it in the JSON report) rather than presenting it
 as a real large-scale change - see "Troubleshooting a lopsided diff"
 below.
@@ -149,28 +149,28 @@ Converter subprocess) can briefly flash a console/GUI window even
 though ezdxf already asks Windows to keep it hidden - the converter is
 fundamentally a GUI app being driven headlessly, and not every version
 honors that request. This is cosmetic and doesn't affect the
-conversion result; there's no dxfdiff-lean-side fix for it.
+conversion result; there's no dxfdiff-side fix for it.
 
 ## Command line usage
 
 ```bash
 # shorthand (implies "compare")
-dxfdiff-lean old.dxf new.dxf
+dxfdiff old.dxf new.dxf
 
 # full form with outputs
-dxfdiff-lean compare old.dxf new.dxf -o diff.dxf --json report.json
+dxfdiff compare old.dxf new.dxf -o diff.dxf --json report.json
 
 # .dwg works too (requires the ODA File Converter, see above), and can be mixed with .dxf
-dxfdiff-lean compare old.dwg new.dwg -o diff.dwg
+dxfdiff compare old.dwg new.dwg -o diff.dwg
 
 # only compare specific layers, coarser tolerance, fail CI on any diff
-dxfdiff-lean compare old.dxf new.dxf --layers WALLS,DOORS --precision 2 --fail-on-diff -q
+dxfdiff compare old.dxf new.dxf --layers WALLS,DOORS --precision 2 --fail-on-diff -q
 
 # export the new file with the diff on hidden DIFF_* layers
-dxfdiff-lean compare old.dxf new.dxf -o diff.dxf --overlay --hide-layers removed,added
+dxfdiff compare old.dxf new.dxf -o diff.dxf --overlay --hide-layers removed,added
 ```
 
-Key options (`dxfdiff-lean compare -h` for the full list):
+Key options (`dxfdiff compare -h` for the full list):
 
 - `-o/--output FILE.dxf|FILE.dwg` - write the color-coded diff as DXF or DWG
 - `--overlay` - write the full new file with the diff overlaid as extra layers, instead
@@ -191,7 +191,7 @@ Key options (`dxfdiff-lean compare -h` for the full list):
 - `--json FILE.json` - machine-readable report (summary counts + per-entity descriptions)
 - `--fail-on-diff` - exit code 1 if the drawings differ (handy in CI)
 
-Running `dxfdiff-lean` with no arguments prints help.
+Running `dxfdiff` with no arguments prints help.
 
 ### Block references
 
@@ -217,9 +217,9 @@ block definitions.
 ## Library usage
 
 ```python
-from dxfdiff_lean.core import diff_documents
-from dxfdiff_lean.io_utils import load_document, save_document
-from dxfdiff_lean.render import build_diff_document, with_hidden_layers
+from dxfdiff.core import diff_documents
+from dxfdiff.io_utils import load_document, save_document
+from dxfdiff.render import build_diff_document, with_hidden_layers
 
 old_doc = load_document("old.dxf")  # also accepts .dwg
 new_doc = load_document("new.dwg")
@@ -244,7 +244,7 @@ save_document(export_doc, "published.dwg", version="R2010")
 
 If a comparison reports something like "3700 removed, 3 added, 0
 unchanged" for two drawings that should be nearly identical, that's a
-**loading** problem, not a real diff - dxfdiff-lean will print a warning
+**loading** problem, not a real diff - dxfdiff will print a warning
 (console/JSON `warning` field) whenever one side has drastically fewer
 comparable entities than the other. `result.totals()` /
 `report["totals"]` show the raw old/new entity counts so you can confirm
@@ -254,14 +254,14 @@ this at a glance. Common causes, roughly in order of likelihood:
   xref rather than directly in the drawing, and the xref target isn't
   resolvable during conversion/loading (e.g. the referenced file isn't
   next to the .dwg), that geometry won't show up at all. Bind/insert
-  the xrefs, or point dxfdiff-lean at the resolved/exported version of the
+  the xrefs, or point dxfdiff at the resolved/exported version of the
   file.
-- **Content on a different layout.** dxfdiff-lean only reads modelspace by
+- **Content on a different layout.** dxfdiff only reads modelspace by
   default; enable `--include-paperspace` if the drawing keeps geometry
   on a paperspace layout.
 - **A partial/failed DWG conversion.** Open the file directly in a CAD
   viewer to confirm it actually contains the expected geometry before
-  assuming dxfdiff-lean is at fault.
+  assuming dxfdiff is at fault.
 
 This is different from a change that's hidden *inside* a block
 definition (see "Block references" above) - that shows up as a

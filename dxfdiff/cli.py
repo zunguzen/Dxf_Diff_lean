@@ -1,9 +1,9 @@
-"""Command-line interface for dxfdiff-lean.
+"""Command-line interface for dxfdiff.
 
 Examples
 --------
-    dxfdiff-lean old.dxf new.dxf -o diff.dxf
-    dxfdiff-lean compare old.dxf new.dxf --json report.json --quiet
+    dxfdiff old.dxf new.dxf -o diff.dxf
+    dxfdiff compare old.dxf new.dxf --json report.json --quiet
 """
 
 from __future__ import annotations
@@ -38,7 +38,7 @@ _PROGRESS_TEMPLATES = {
 
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
-        prog="dxfdiff-lean",
+        prog="dxfdiff",
         description="Diff for DXF drawings: highlights added and "
         "removed geometry between two .dxf files.",
     )
@@ -218,7 +218,7 @@ def run_compare(args) -> int:
 def main(argv=None) -> int:
     argv = sys.argv[1:] if argv is None else list(argv)
 
-    # Allow the subcommand to be omitted: `dxfdiff-lean old.dxf new.dxf`
+    # Allow the subcommand to be omitted: `dxfdiff old.dxf new.dxf`
     if argv[0] not in ("compare", "-h", "--help", "--version"):
         argv = ["compare"] + argv
 

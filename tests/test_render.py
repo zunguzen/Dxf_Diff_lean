@@ -1,7 +1,7 @@
 import ezdxf
 
-from dxfdiff_lean.core import diff_documents
-from dxfdiff_lean.render import (
+from dxfdiff.core import diff_documents
+from dxfdiff.render import (
     build_diff_document,
     hide_layers,
     with_hidden_layers,
