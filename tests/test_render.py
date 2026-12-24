@@ -148,6 +148,50 @@ def test_overlay_hiding_diff_layers_reproduces_plain_new_file():
     }
 
 
+def test_overlay_purges_stale_diff_entities_from_a_previous_export():
+    # the new file carries a leftover DIFF_ADDED entity from an earlier
+    # overlay export (diffed, published, copied back); a fresh diff must
+    # replace the stale highlight, not stack on top of it
+    _ignore = ["DIFF_UNCHANGED", "DIFF_REMOVED", "DIFF_ADDED",
+               "DIFF_MODIFIED_OLD", "DIFF_MODIFIED_NEW"]
+    old = ezdxf.new("R2010")
+    old.modelspace().add_line((0, 0), (10, 0))
+
+    new = ezdxf.new("R2010")
+    new.layers.add("DIFF_ADDED", color=3)
+    new.modelspace().add_line((0, 0), (10, 0))  # unchanged
+    new.modelspace().add_circle((50, 50), 1, dxfattribs={"layer": "DIFF_ADDED"})  # stale
+    new.modelspace().add_circle((5, 5), 2)  # fresh addition
+
+    result = diff_documents(old, new, ignore_layers=_ignore)
+    assert result.counts() == {"unchanged": 1, "removed": 0, "added": 1}
+
+    target = build_diff_document(result, old, new, overlay=True)
+
+    added = [e for e in target.modelspace() if e.dxf.layer == "DIFF_ADDED"]
+    assert len(added) == 1  # only the fresh circle's duplicate; stale one purged
+    assert added[0].dxf.radius == 2
+
+
+def test_overlay_with_only_stale_diff_entities_yields_clean_file():
+    _ignore = ["DIFF_UNCHANGED", "DIFF_REMOVED", "DIFF_ADDED",
+               "DIFF_MODIFIED_OLD", "DIFF_MODIFIED_NEW"]
+    old = ezdxf.new("R2010")
+    old.modelspace().add_line((0, 0), (10, 0))
+
+    new = ezdxf.new("R2010")
+    new.modelspace().add_line((0, 0), (10, 0))
+    new.layers.add("DIFF_REMOVED")
+    new.modelspace().add_line((100, 0), (110, 0), dxfattribs={"layer": "DIFF_REMOVED"})  # stale
+
+    result = diff_documents(old, new, ignore_layers=_ignore)
+    assert result.is_identical
+
+    target = build_diff_document(result, old, new, overlay=True)
+
+    assert not [e for e in target.modelspace() if e.dxf.layer.startswith("DIFF_")]
+
+
 def test_overlay_does_not_mutate_source_documents():
     old, new = _overlay_fixtures()
     old_entity_count = len(old.modelspace())
