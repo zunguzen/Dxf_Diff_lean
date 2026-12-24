@@ -222,15 +222,10 @@ __marimo__/
 # they move to D:\work\dev_hub\Archi_task - remove this block then.
 /Выдать задание.cmd
 /слои.json
+/журнал_выдачи_заданий.log
+/dist/
+/*.dxf
+/*.dwg
 /examples/room_old.dxf
 /examples/room_new.dxf
 /examples/room_diff.*
-
-/журнал_выдачи_заданий.log
-/dist/
-
-
-/Выдать задание.cmd
-/*.dxf
-/*.dwg
-/слои.json
