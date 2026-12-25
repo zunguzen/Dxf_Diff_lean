@@ -65,6 +65,9 @@
   version in its requirements.txt.
 
 ## Known gotchas
+- `gh` prefers the `upstream` remote when present: bare `gh pr ...` from this checkout
+  resolves against `NCD-CPD/Dxf_Diff`, NOT this fork. Always pass `--repo zunguzen/dxfdiff`
+  (or set `GH_REPO`).
 - Two checkouts share one machine: `D:\work\dev_hub\Dxf_Diff` (upstream clone) and this repo now use the SAME distribution/command name `dxfdiff`. This repo owns the name (upstream was never published); keep the upstream clone uninstalled while this repo's editable install is active, or imports/commands resolve unpredictably. Check which one a command/script uses with `python -c "import dxfdiff; print(dxfdiff.__file__)"` (run from outside both folders).
 - Use `python -m pytest`, not bare `pytest` (Windows: the console script isn't reliably on PATH).
 - The site-specific harness (task issuing: task.py, launcher, слои.json) lives in `D:\work\dev_hub\Archi_task`
