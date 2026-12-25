@@ -51,11 +51,17 @@ def _fallback_signature(entity: DXFEntity, ndigits: int):
     return ("no-geometry",)
 
 
-def entity_signature(entity: DXFEntity, ndigits: int = 4):
+def entity_signature(entity: DXFEntity, ndigits: int = 4, layer_map=None):
     """Build a hashable, order-independent signature describing an
-    entity's geometry, ignoring handles and other bookkeeping data."""
+    entity's geometry, ignoring handles and other bookkeeping data.
+
+    layer_map: optional Callable[[str], str] applied to the entity's
+    layer for the comparison key only - the entity (and the document)
+    is never modified. Renamed layers then compare as unchanged."""
     dxftype = entity.dxftype()
     layer = entity.dxf.layer
+    if layer_map is not None:
+        layer = layer_map(layer)
 
     try:
         if dxftype == "LINE":
@@ -267,6 +273,7 @@ def diff_entities(
     old_entities: list,
     new_entities: list,
     precision: int = 4,
+    layer_map=None,
 ) -> DiffResult:
     """Compare two lists of entities and classify each one as
     unchanged, removed or added.
@@ -277,14 +284,18 @@ def diff_entities(
     is removed (old only) or added (new only); no move/edit pairing is
     attempted, so a moved or re-texted entity always shows up as a
     separate removal + addition.
+
+    layer_map: optional Callable[[str], str] applied to the layer when
+    building signatures - vocabulary drift (renamed layers) compares as
+    unchanged; entities keep their original layers.
     """
     old_by_sig = defaultdict(list)
     for e in old_entities:
-        old_by_sig[entity_signature(e, precision)].append(e)
+        old_by_sig[entity_signature(e, precision, layer_map)].append(e)
 
     new_by_sig = defaultdict(list)
     for e in new_entities:
-        new_by_sig[entity_signature(e, precision)].append(e)
+        new_by_sig[entity_signature(e, precision, layer_map)].append(e)
 
     unchanged = []
     removed = []
@@ -312,8 +323,14 @@ def diff_documents(
     include_paperspace: bool = False,
     explode_blocks: bool = False,
     ignore_entity_types: Optional[Iterable[str]] = None,
+    layer_map=None,
 ) -> DiffResult:
-    """Convenience wrapper: extract entities from both documents and diff them."""
+    """Convenience wrapper: extract entities from both documents and diff them.
+
+    layer_map: optional Callable[[str], str] applied to the layer in the
+    comparison signature - documents are not modified; renamed layers
+    compare as unchanged. Filters (layers/ignore_layers/entity_types)
+    keep operating on the original layers."""
     old_entities = extract_entities(
         old_doc,
         layers,
@@ -332,7 +349,7 @@ def diff_documents(
         explode_blocks,
         ignore_entity_types,
     )
-    return diff_entities(old_entities, new_entities, precision)
+    return diff_entities(old_entities, new_entities, precision, layer_map)
 
 
 def describe_entity(entity: DXFEntity) -> str:

@@ -238,7 +238,16 @@ save_document(export_doc, "published.dwg", version="R2010")
 
 `diff_documents` also accepts `layers`/`ignore_layers`,
 `entity_types`/`ignore_entity_types`, `include_paperspace` and
-`explode_blocks` (same meanings as the CLI flags above).
+`explode_blocks` (same meanings as the CLI flags above), plus an optional
+`layer_map` — a `Callable[[str], str]` applied to the layer inside the
+comparison signature. Documents are not modified; renamed layers compare as
+unchanged instead of removed+added pairs, which is how consumers bridge
+vocabulary drift between two drawings:
+
+```python
+rename = {"КР": "0", "ВК": "Сантех_оборудование"}
+result = diff_documents(old_doc, new_doc, layer_map=rename.get)
+```
 
 ## Troubleshooting a lopsided diff
 
