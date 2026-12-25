@@ -57,6 +57,9 @@
 - Fork layout: `origin` = this fork (`zunguzen/dxfdiff` — renamed 2026-12-24, GitHub redirects
   the old `zunguzen/Dxf_Diff_lean` URLs), `upstream` = `NCD-CPD/Dxf_Diff`. Default branch: `main`;
   merge: squash.
+- Language policy: internal files are English — names, code, docs, configs, logs.
+  Russian only in data values (layer names from real drawings) and user-facing output
+  where the site needs it (the harness's territory, not this library's).
 - Branches: `feature|fix|refactor|docs|chore/<name>` from `main`, short-lived, one branch/PR per job.
 - Upstream sync is deliberate and rare: this fork deleted ~1/3 of upstream's code (GUI, matching, rendering), so upstream merges need manual translation - take specific fixes, not bulk merges.
 - Review gate: I review and try before merge (solo default). Merge gate: CI green + behaviour changes re-tried.
